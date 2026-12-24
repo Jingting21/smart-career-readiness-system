@@ -9,13 +9,13 @@ namespace SmartCareer.Web.Tests;
 public sealed class RelatedFieldReviewMigrationTests
 {
     [Fact]
-    public void LatestMigrationAndSnapshotContainReviewWorkflow()
+    public void MigrationHistoryAndSnapshotContainReviewWorkflow()
     {
         var options = new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlServer(
             "Server=(localdb)\\mssqllocaldb;Database=SmartCareerReviewMigrationTests;Trusted_Connection=True;").Options;
         using var context = new ApplicationDbContext(options);
         var migrations = context.GetService<IMigrationsAssembly>();
-        Assert.EndsWith("_AddRelatedFieldReviewWorkflow", migrations.Migrations.Last().Key, StringComparison.Ordinal);
+        Assert.Contains(migrations.Migrations.Keys, key => key.EndsWith("_AddRelatedFieldReviewWorkflow", StringComparison.Ordinal));
         Assert.NotNull(migrations.ModelSnapshot!.Model.FindEntityType(typeof(CareerDegreeFieldReviewEvent)));
         Assert.True(migrations.ModelSnapshot.Model.FindEntityType(typeof(CareerDegreeField))!
             .FindProperty(nameof(CareerDegreeField.ReviewRevision))!.IsConcurrencyToken);

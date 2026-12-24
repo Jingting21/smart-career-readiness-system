@@ -9,6 +9,8 @@ namespace SmartCareer.Web.Data
         : IdentityDbContext<ApplicationUser>
     {
         public DbSet<CareerCategory> CareerCategories => Set<CareerCategory>();
+        public DbSet<AssessmentAttempt> AssessmentAttempts => Set<AssessmentAttempt>();
+        public DbSet<AssessmentInstrument> AssessmentInstruments => Set<AssessmentInstrument>();
         public DbSet<Career> Careers => Set<Career>();
         public DbSet<Skill> Skills => Set<Skill>();
         public DbSet<CareerSkill> CareerSkills => Set<CareerSkill>();
@@ -32,6 +34,27 @@ namespace SmartCareer.Web.Data
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
+
+            modelBuilder.Entity<AssessmentAttempt>(entity =>
+            {
+                entity.HasIndex(a => a.UserId).IsUnique()
+                    .HasFilter("[SubmittedAt] IS NULL AND [SupersededAt] IS NULL");
+                entity.HasMany(a => a.Answers).WithOne().HasForeignKey(a => a.AttemptId)
+                    .OnDelete(DeleteBehavior.Restrict);
+                entity.HasMany(a => a.Scores).WithOne().HasForeignKey(a => a.AttemptId)
+                    .OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne(a => a.User).WithMany().HasForeignKey(a => a.UserId);
+                entity.HasOne(a => a.Instrument).WithMany().HasForeignKey(a => a.InstrumentVersion)
+                    .OnDelete(DeleteBehavior.Restrict);
+            });
+            modelBuilder.Entity<AssessmentAnswer>().HasKey(a => new { a.AttemptId, a.ItemKey });
+            modelBuilder.Entity<AssessmentScore>().HasKey(a => new { a.AttemptId, a.Dimension });
+            modelBuilder.Entity<AssessmentScore>().Property(a => a.Value).HasPrecision(6, 3);
+            // Keep the original nullable links for historical rows. New writes use the composite key.
+            modelBuilder.Entity<AssessmentAnswer>().HasOne<AssessmentAttempt>().WithMany()
+                .HasForeignKey("AssessmentAttemptId").IsRequired(false);
+            modelBuilder.Entity<AssessmentScore>().HasOne<AssessmentAttempt>().WithMany()
+                .HasForeignKey("AssessmentAttemptId").IsRequired(false);
 
             modelBuilder.Entity<CareerCategory>(entity =>
             {

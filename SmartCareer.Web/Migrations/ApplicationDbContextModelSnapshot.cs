@@ -239,6 +239,115 @@ namespace SmartCareer.Web.Migrations
                     b.ToTable("AspNetUsers", (string)null);
                 });
 
+            modelBuilder.Entity("SmartCareer.Web.Models.AssessmentAnswer", b =>
+                {
+                    b.Property<Guid>("AttemptId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ItemKey")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<Guid?>("AssessmentAttemptId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Response")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.HasKey("AttemptId", "ItemKey");
+
+                    b.HasIndex("AssessmentAttemptId");
+
+                    b.ToTable("AssessmentAnswer");
+                });
+
+            modelBuilder.Entity("SmartCareer.Web.Models.AssessmentAttempt", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("InstrumentVersion")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset?>("SubmittedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("SupersededAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InstrumentVersion");
+
+                    b.HasIndex("UserId")
+                        .IsUnique()
+                        .HasFilter("[SubmittedAt] IS NULL AND [SupersededAt] IS NULL");
+
+                    b.ToTable("AssessmentAttempts");
+                });
+
+            modelBuilder.Entity("SmartCareer.Web.Models.AssessmentInstrument", b =>
+                {
+                    b.Property<string>("Version")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Definition")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Version");
+
+                    b.ToTable("AssessmentInstruments");
+                });
+
+            modelBuilder.Entity("SmartCareer.Web.Models.AssessmentScore", b =>
+                {
+                    b.Property<Guid>("AttemptId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Dimension")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<Guid?>("AssessmentAttemptId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal?>("Value")
+                        .HasPrecision(6, 3)
+                        .HasColumnType("decimal(6,3)");
+
+                    b.HasKey("AttemptId", "Dimension");
+
+                    b.HasIndex("AssessmentAttemptId");
+
+                    b.ToTable("AssessmentScore");
+                });
+
             modelBuilder.Entity("SmartCareer.Web.Models.Career", b =>
                 {
                     b.Property<int>("CareerId")
@@ -1150,6 +1259,51 @@ namespace SmartCareer.Web.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("SmartCareer.Web.Models.AssessmentAnswer", b =>
+                {
+                    b.HasOne("SmartCareer.Web.Models.AssessmentAttempt", null)
+                        .WithMany()
+                        .HasForeignKey("AssessmentAttemptId");
+
+                    b.HasOne("SmartCareer.Web.Models.AssessmentAttempt", null)
+                        .WithMany("Answers")
+                        .HasForeignKey("AttemptId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("SmartCareer.Web.Models.AssessmentAttempt", b =>
+                {
+                    b.HasOne("SmartCareer.Web.Models.AssessmentInstrument", "Instrument")
+                        .WithMany()
+                        .HasForeignKey("InstrumentVersion")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SmartCareer.Web.Models.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Instrument");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("SmartCareer.Web.Models.AssessmentScore", b =>
+                {
+                    b.HasOne("SmartCareer.Web.Models.AssessmentAttempt", null)
+                        .WithMany()
+                        .HasForeignKey("AssessmentAttemptId");
+
+                    b.HasOne("SmartCareer.Web.Models.AssessmentAttempt", null)
+                        .WithMany("Scores")
+                        .HasForeignKey("AttemptId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("SmartCareer.Web.Models.Career", b =>
                 {
                     b.HasOne("SmartCareer.Web.Models.CareerCategory", "Category")
@@ -1276,6 +1430,13 @@ namespace SmartCareer.Web.Migrations
                         .IsRequired();
 
                     b.Navigation("Career");
+                });
+
+            modelBuilder.Entity("SmartCareer.Web.Models.AssessmentAttempt", b =>
+                {
+                    b.Navigation("Answers");
+
+                    b.Navigation("Scores");
                 });
 
             modelBuilder.Entity("SmartCareer.Web.Models.Career", b =>

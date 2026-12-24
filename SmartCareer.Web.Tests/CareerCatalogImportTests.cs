@@ -11,6 +11,76 @@ public sealed class CareerCatalogImportTests
         new OnetCareerCatalogImporter().BuildPlan(GetDatasetPaths()));
 
     [Fact]
+    public void SkillReviewExportAndChangeLogAccountForEveryCurrentDescription()
+    {
+        var directory = Path.Combine(FindRepositoryRoot(), "assessment-review");
+        var path = Path.Combine(directory, "skill-assessment-data.csv");
+        var changes = File.ReadLines(Path.Combine(directory, "skill-assessment-changes-3.1A-3.md"))
+            .Where(line => line.StartsWith("| ") && line.Contains(" · 2."))
+            .Select(line => line.Split('|', StringSplitOptions.TrimEntries))
+            .ToDictionary(row => (row[1].Split(" · ")[1], int.Parse(row[2])));
+        Assert.Equal(23, changes.Count);
+        using var csv = new Microsoft.VisualBasic.FileIO.TextFieldParser(path);
+        csv.SetDelimiters(",");
+        csv.TrimWhiteSpace = false;
+        Assert.Equal("SkillName,ElementId,SkillDefinition,Question,Level,CurrentDescription,OfficialAnchor2,OfficialAnchor4,OfficialAnchor6,InstrumentVersion",
+            string.Join(",", csv.ReadFields()!));
+        var keys = new HashSet<(string, int)>();
+        var skills = Plan.Value.Skills.ToDictionary(s => s.ExternalSkillCode);
+        while (!csv.EndOfData)
+        {
+            var fields = csv.ReadFields()!;
+            Assert.Equal(10, fields.Length);
+            var skill = skills[fields[1]];
+            var level = int.Parse(fields[4]);
+            Assert.InRange(level, 0, 7);
+            Assert.True(keys.Add((fields[1], level)));
+            Assert.Equal(skill.SkillName, fields[0]);
+            Assert.Equal(skill.Description, fields[2]);
+            Assert.Equal(skill.SkillName, fields[3]);
+            Assert.Equal("3.1A-2", fields[9]);
+            var expected = fields[5];
+            if (changes.Remove((fields[1], level), out var change))
+            {
+                Assert.Equal(skill.SkillName, change[1].Split(" · ")[0]);
+                Assert.Equal(expected, change[3]);
+                Assert.NotEqual(expected, change[4]);
+                Assert.False(string.IsNullOrWhiteSpace(change[5]));
+                expected = change[4];
+            }
+            Assert.Equal(expected, Services.SkillLevels.ByCode[fields[1]][level]);
+        }
+        Assert.Empty(changes);
+        Assert.Equal(280, keys.Count);
+        Assert.Equal(35, keys.Select(k => k.Item1).Distinct().Count());
+    }
+
+    [Fact]
+    public void StudentLevelsCoverEveryPinnedSkillAndItsThreeOccupationalAnchors()
+    {
+        var levels = Services.SkillLevels.ByCode;
+        Assert.Equal(35, levels.Count);
+        using var source = System.Text.Json.JsonDocument.Parse(File.ReadAllText(
+            Path.Combine(GetDatasetPaths().RawDirectory, "level_scale_anchors.json")));
+        var anchors = source.RootElement.GetProperty("row").EnumerateArray().ToLookup(
+            row => row.GetProperty("element_id").GetString());
+        foreach (var skill in Plan.Value.Skills)
+        {
+            Assert.False(string.IsNullOrWhiteSpace(skill.Description));
+            var descriptions = levels[skill.ExternalSkillCode];
+            Assert.Equal(8, descriptions.Distinct().Count());
+            Assert.All(descriptions, text => Assert.False(string.IsNullOrWhiteSpace(text)));
+            var examples = anchors[skill.ExternalSkillCode];
+            Assert.Equal(new[] { 2, 4, 6 }, examples.Select(row => row.GetProperty("anchor_value").GetInt32()).Order());
+            Assert.All(examples, row =>
+            {
+                Assert.Equal(skill.SkillName, row.GetProperty("element_name").GetString());
+                Assert.False(string.IsNullOrWhiteSpace(row.GetProperty("anchor_description").GetString()));
+            });
+        }
+    }
+
+    [Fact]
     public void ApprovedDatasetBuildsExpectedDeterministicPlan()
     {
         var plan = Plan.Value;
