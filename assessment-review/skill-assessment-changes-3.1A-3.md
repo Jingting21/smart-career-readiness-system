@@ -1,6 +1,6 @@
 # SmartCareer skill wording changes · 3.1A-2 to 3.1A-3
 
-The [original review](skill-assessment-full-review.md) and [CSV](skill-assessment-data.csv) document the earlier instrument. The table below lists every changed description. All other levels, element IDs, definitions and prompts are unchanged. The pinned O*NET 31.0 examples at levels 2, 4 and 6 are occupational references. These student examples are SmartCareer adaptations, not calibrated equivalents.
+The full research report (skill-assessment-full-review.md) is stored locally and is not included in the repository. The [CSV](skill-assessment-data.csv) documents the earlier instrument. The table below lists every changed description. All other levels, element IDs, definitions and prompts are unchanged. The pinned O*NET 31.0 examples at levels 2, 4 and 6 are occupational references. These student examples are SmartCareer adaptations, not calibrated equivalents.
 
 The earlier audit associated the Science threshold comment with Monitoring, the Monitoring proofreading comment with Reading Comprehension, and the Reading Comprehension announcement comment with Science. The meeting and form examples fit their respective definitions. The announcement and safety test are revised below.
 
