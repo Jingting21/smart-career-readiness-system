@@ -31,6 +31,14 @@ public sealed class AssessmentsController(AssessmentService service, UserManager
         return View(page);
     }
 
+    [HttpGet]
+    public async Task<IActionResult> History()
+    {
+        var owner = await VerifiedId();
+        if (owner == null) return View("Verify");
+        return View(await service.HistoryAsync(owner));
+    }
+
     [HttpPost]
     public async Task<IActionResult> Start()
     {
@@ -44,7 +52,7 @@ public sealed class AssessmentsController(AssessmentService service, UserManager
         catch (Exception ex) when (ex is DbUpdateException or InvalidOperationException)
         {
             LogFailure(ex);
-            TempData["AssessmentError"] = "Could not start the assessment. Check that the skill catalogue is available and try again.";
+            TempData["AssessmentError"] = "Could not start the assessment. Please try again.";
             return RedirectToAction(nameof(Index));
         }
     }

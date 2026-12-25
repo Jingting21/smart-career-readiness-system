@@ -1,0 +1,16 @@
+@using SmartCareer.Web.Services
+@model IReadOnlyList<AssessmentHistoryEntry>
+@{ ViewData["Title"] = "Assessment history"; }
+<section class="dashboard-wrap assessment">
+    <h1>Assessment history</h1>
+    <a asp-action="Index">Current assessment</a>
+    @if (Model.Count == 0) { <p>No assessments yet.</p> }
+    @foreach (var entry in Model)
+    {
+        <div class="assessment-row">
+            <span>@(entry.Submitted ? "Submitted" : entry.Superseded ? "Previous draft" : "In Progress")
+                · @entry.UpdatedAt.ToString("d MMM yyyy, h:mm tt") UTC · @entry.Version</span>
+            <a asp-action="Index" asp-route-id="@entry.Id">@(entry.Submitted || entry.Superseded ? "View answers" : "Resume")</a>
+        </div>
+    }
+</section>

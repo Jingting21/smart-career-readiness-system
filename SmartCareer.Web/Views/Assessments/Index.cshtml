@@ -4,6 +4,7 @@
 @{ ViewData["Title"] = "Student assessment"; }
 <section class="dashboard-wrap assessment">
     <h1>Student assessment</h1>
+    <a asp-action="History">Assessment history</a>
     @if ((ViewData["AssessmentError"] ?? TempData["AssessmentError"]) is string error)
     {
         <p role="alert" class="text-danger">@error</p>
@@ -13,15 +14,15 @@
         <p role="status" class="text-success">@success</p>
     }
     <ol class="assessment-stages">
-        @foreach (var (stage, number) in new[] { ("Career Interests", 1), ("Work Styles", 2), ("Skills", 3) })
+        @foreach (var (stage, number) in new[] { ("Career Interests", 1), ("Work Styles", 2), (Model?.SkillStage ?? "General Skills", 3) })
         {
-            var active = Model != null && (Model.Position == 0 ? 1 : Model.Position <= 18 ? 2 : Model.Position <= 53 ? 3 : 0) == number;
+            var active = Model?.ReadOnly == false && (Model.Position == 0 ? 1 : Model.Position <= Model.StyleCount ? 2 : Model.Position < Model.Review ? 3 : 0) == number;
             <li aria-current="@(active ? "step" : null)">@number. @stage</li>
         }
     </ol>
     @if (Model == null)
     {
-        <p>Career Interests is pending API approval. You can complete Work Styles and Skills now.</p>
+        <p>Career Interests is pending API approval. You can complete Work Styles and General Skills now.</p>
         <form asp-action="Start" method="post"><button class="btn btn-primary">Start assessment</button></form>
         return;
     }
@@ -34,31 +35,41 @@
     @if (superseded)
     {
         <p>This draft is saved for your records. <a asp-action="Index">Return to your current assessment</a></p>
-        return;
     }
-    <p class="assessment-progress">@(submitted ? "Submitted" : "In Progress") · @attempt.Answers.Count of @Model.Items.Length answered</p>
+    @if (Model.IsPilot)
+    {
+        <p>This exploratory self-assessment is not a certified ability test, a career eligibility decision or a job readiness score.</p>
+    }
+    <p class="assessment-progress">@(submitted ? "Submitted" : superseded ? "Superseded" : "In Progress") · @attempt.Answers.Count of @Model.Items.Length answered</p>
     <progress value="@attempt.Answers.Count" max="@Model.Items.Length" aria-label="Available questions answered"></progress>
     <form asp-action="Move" method="post" data-auto-save="@(item != null ? "true" : null)">
         <input type="hidden" name="id" value="@attempt.Id" />
         <input type="hidden" name="revision" value="@attempt.Revision" />
-        @if (Model.Position == 0)
+        @if (Model.Position == 0 && !Model.ReadOnly)
         {
             <h2>Career Interests</h2>
             <p>The 30 official O*NET® Mini-IP questions are unavailable while Web Services approval is pending. Continue to Work Styles to prepare a partial profile.</p>
         }
         else if (item != null)
         {
-            <h2>@(item.Skill ? "Skills" : "Work Styles") · Question @(item.Skill ? Model.Position - 18 : Model.Position) of @(item.Skill ? 35 : 18)</h2>
+            <h2>@(item.Skill ? Model.SkillStage : "Work Styles") · Question @(item.Skill ? Model.Position - Model.StyleCount : Model.Position) of @(item.Skill ? Model.SkillCount : Model.StyleCount)</h2>
             <p>@item.Dimension</p>
-            <p>@(item.Skill ? "Choose the highest level you can demonstrate in study, projects or work." : "Think about the past three months.")</p>
+            <p>@(item.Scale?.Instructions ?? (item.Skill ? "Choose the highest level you can demonstrate in study, projects or work." : "Think about the past three months."))</p>
             <fieldset>
                 <legend>@item.Prompt</legend>
-                @if (item.Skill) { <p>@item.Description</p> }
+                @if (item.Scale != null) { <p><strong>Example</strong> — @item.Example</p> }
+                else if (item.Skill) { <p>@item.Description</p> }
                 @foreach (var option in AssessmentPage.Options(item))
                 {
                     <label class="assessment-option">
                         <input type="radio" name="response" value="@option" checked="@((Model.PendingResponse ?? Model.Response(item)) == option)" required />
-                        @if (item.Skill && int.TryParse(option, out var level))
+                        @if (item.Scale != null)
+                        {
+                            var choice = item.Scale.Options.Single(o => o.Value == option);
+                            <strong>@(int.TryParse(option, out _) ? $"Level {option}" : option)</strong>
+                            <span>@choice.Guidance</span>
+                        }
+                        else if (item.Skill && int.TryParse(option, out var level))
                         {
                             <span class="assessment-level">Level @level</span>
                             <span>@(item.SkillDescriptions == null ? AssessmentPage.Levels[level - 1] : item.SkillDescriptions[level])</span>
@@ -76,8 +87,8 @@
         }
         else
         {
-            <h2>@(submitted ? "Partial profile submitted" : "Review your partial profile")</h2>
-            <p>Career Interests unavailable · Work Styles and Skills only</p>
+            <h2>@(submitted ? "Partial profile submitted" : superseded ? "Previous draft" : "Review your partial profile")</h2>
+            <p>Career Interests unavailable · Work Styles and @Model.SkillStage only</p>
             @if (submitted)
             {
                 <p>Submitted <time datetime="@attempt.SubmittedAt?.ToString("O")">@attempt.SubmittedAt?.ToString("d MMM yyyy, h:mm tt") UTC</time></p>
@@ -86,18 +97,18 @@
             {
                 var entry = Model.Items[i];
                 var answer = Model.Response(entry);
-                if (i == 0 || i == 18) { <h3>@(i == 0 ? "Work Styles" : "Skills")</h3> }
+                if (i == 0 || i == Model.StyleCount) { <h3>@(i == 0 ? "Work Styles" : Model.SkillStage)</h3> }
                 <div class="assessment-row">
-                    <span>@entry.Prompt</span>
+                    <span>@if (entry.Scale != null) { <strong>@entry.Dimension</strong><br /> }@entry.Prompt</span>
                     <strong>@(answer == null ? "Unanswered" : AssessmentPage.Label(entry, answer))</strong>
-                    @if (!submitted)
+                    @if (!Model.ReadOnly)
                     {
                         <button class="btn btn-outline-primary" name="target" value="@(i + 1)" formaction="@Url.Action("Move", new { command = "edit" })" aria-label="Edit @entry.Prompt">Edit</button>
                     }
                 </div>
             }
         }
-        @if (!submitted)
+        @if (!Model.ReadOnly)
         {
             <div class="assessment-actions">
                 @if (Model.Position > 0)
@@ -126,11 +137,11 @@
         <form asp-action="Replace" method="post">
             <input type="hidden" name="id" value="@attempt.Id" />
             <input type="hidden" name="revision" value="@attempt.Revision" />
-            <p>Your previous answers and scores will be preserved. The retake covers Work Styles and Skills.</p>
+            <p>Your previous answers and scores will be preserved. The retake covers Work Styles and General Skills.</p>
             <button class="btn btn-primary" name="operation" value="retake">Retake Assessment</button>
         </form>
     }
-    else
+    else if (!superseded)
     {
         <details class="mt-3">
             <summary class="btn btn-outline-primary">Start New Assessment</summary>
@@ -148,6 +159,13 @@
     <details class="assessment-info">
         <summary>Assessment Information</summary>
         <p>SmartCareer developed the Work Styles questions. They have not been professionally validated.</p>
+        @if (Model.IsPilot)
+        {
+            <p>SmartCareer developed this unvalidated 15-item pilot from O*NET skill definitions.
+                It uses original questions and five self-rating levels. It is not the OSKI questionnaire.</p>
+        }
+        else
+        {
         <p>SmartCareer adapted the skill descriptions for student self-assessment.
             @(Model.Items.Any(i => i.SkillDescriptions != null) ? "The provisional scale runs from 0 to 7." : "This assessment uses the original 1–5 skill scale.")
             @if (attempt.InstrumentVersion == "3.1A-3")
@@ -156,7 +174,8 @@
             }
             Select Not Sure if you lack enough experience to judge. This is not a validated O*NET® personal assessment.
             Student ratings need calibration before comparison with occupational requirements for Skill Fit or CRI.</p>
-        <p>Based on skill definitions and level examples from the
+        }
+        <p>Based on @(Model.IsPilot ? "skill definitions" : "skill definitions and level examples") from the
             <a href="https://www.onetcenter.org/db_releases.html">O*NET® 31.0 Database</a>
             by the U.S. Department of Labor, Employment and Training Administration,
             licensed under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.

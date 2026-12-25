@@ -13,17 +13,44 @@ public interface IMiniIpClient
 
 public record MiniIpItem(int Index, string Text, string Area, IReadOnlyList<string> Options);
 public record AssessmentItem(string Key, string Dimension, string Prompt, string? Description, bool Skill,
-    string[]? SkillDescriptions = null);
+    string[]? SkillDescriptions = null, AssessmentScale? Scale = null, string? Example = null);
+
+public record AssessmentHistoryEntry(Guid Id, string Version, DateTimeOffset UpdatedAt, bool Submitted, bool Superseded);
 
 public sealed class AssessmentPage(AssessmentAttempt attempt)
 {
     public AssessmentAttempt Attempt { get; } = attempt;
     public string? PendingResponse { get; set; }
-    public AssessmentItem[] Items { get; } =
-        JsonSerializer.Deserialize<AssessmentItem[]>(attempt.Instrument.Definition)!;
+    public AssessmentItem[] Items { get; } = ReadItems(attempt.Instrument);
+
+    private static AssessmentItem[] ReadItems(AssessmentInstrument instrument)
+    {
+        var items = JsonSerializer.Deserialize<AssessmentItem[]>(instrument.Definition)!;
+        if (instrument.Version != "3.1B-GS-v2") return items;
+
+        // Early v2 snapshots included Markdown table delimiters. Correct only the
+        // presentation copy, leaving the stored definition and responses intact.
+        foreach (var item in items)
+        {
+            if (item.Scale is not { } scale) continue;
+            for (var i = 0; i < scale.Options.Length; i++)
+            {
+                var option = scale.Options[i];
+                var text = option.Guidance.TrimEnd();
+                if (text.EndsWith('|'))
+                    scale.Options[i] = option with { Guidance = text[..^1].TrimEnd() };
+            }
+        }
+        return items;
+    }
     public int Position => Attempt.Position;
+    public int StyleCount => Items.Count(i => !i.Skill);
+    public int SkillCount => Items.Length - StyleCount;
+    public bool IsPilot => Items.Any(i => i.Scale != null);
+    public string SkillStage => IsPilot ? "General Skills" : "Skills";
+    public bool ReadOnly => Attempt.SubmittedAt.HasValue || Attempt.SupersededAt.HasValue;
     public int Review => Items.Length + 1;
-    public AssessmentItem? Current => Position > 0 && Position < Review ? Items[Position - 1] : null;
+    public AssessmentItem? Current => !ReadOnly && Position > 0 && Position < Review ? Items[Position - 1] : null;
     public string? Response(AssessmentItem item) =>
         Attempt.Answers.FirstOrDefault(a => a.ItemKey == item.Key)?.Response;
 
@@ -37,12 +64,18 @@ public sealed class AssessmentPage(AssessmentAttempt attempt)
     public static string[] Options(AssessmentItem item) => item switch
     {
         { Skill: false } => ["1", "2", "3", "4", "5"],
+        { Scale: not null } => item.Scale.Options.Select(o => o.Value).ToArray(),
         { SkillDescriptions: null } => ["1", "2", "3", "4", "5", "Not Learned Yet", "Not Sure"],
         _ => ["0", "1", "2", "3", "4", "5", "6", "7", "Not Sure"]
     };
 
     public static string Label(AssessmentItem item, string value)
     {
+        if (item.Scale != null)
+        {
+            var choice = item.Scale.Options.Single(o => o.Value == value);
+            return int.TryParse(value, out _) ? $"Level {value} — {choice.Guidance}" : value;
+        }
         if (!int.TryParse(value, out var level)) return value;
         if (!item.Skill) return Frequency[level - 1];
         var description = item.SkillDescriptions == null ? Levels[level - 1] : item.SkillDescriptions[level];
@@ -52,7 +85,7 @@ public sealed class AssessmentPage(AssessmentAttempt attempt)
 
 public sealed class AssessmentService(ApplicationDbContext db, TimeProvider clock)
 {
-    public const string Version = "3.1A-3";
+    public const string Version = "3.1B-GS-v2";
     private static readonly (string Dimension, string[] Prompts)[] Styles =
     [
         ("Dependability", [
@@ -84,6 +117,12 @@ public sealed class AssessmentService(ApplicationDbContext db, TimeProvider cloc
     private IQueryable<AssessmentAttempt> Owned(string userId) =>
         db.AssessmentAttempts.Where(a => a.UserId == userId)
             .Include(a => a.Instrument).Include(a => a.Answers).AsSplitQuery();
+
+    public Task<List<AssessmentHistoryEntry>> HistoryAsync(string userId) =>
+        db.AssessmentAttempts.AsNoTracking().Where(a => a.UserId == userId)
+            .OrderByDescending(a => a.UpdatedAt).ThenByDescending(a => a.Id)
+            .Select(a => new AssessmentHistoryEntry(a.Id, a.InstrumentVersion, a.UpdatedAt,
+                a.SubmittedAt != null, a.SupersededAt != null)).ToListAsync();
 
     public async Task<AssessmentPage?> LoadAsync(string userId, Guid? id = null, bool readOnly = false)
     {
@@ -138,19 +177,9 @@ public sealed class AssessmentService(ApplicationDbContext db, TimeProvider cloc
         var instrument = await db.AssessmentInstruments.FindAsync(Version);
         if (instrument == null)
         {
-            var skills = await db.Skills.Where(s => s.IsActive)
-                .OrderBy(s => s.SkillCategory).ThenBy(s => s.SkillName).ToListAsync();
-            if (skills.Count != 35 || skills.Count(s => s.SkillCategory == "Essential") != 10 ||
-                skills.Count(s => s.SkillCategory == "Transferable") != 25)
-                throw new InvalidOperationException("The 35-skill catalogue is unavailable.");
-
-            if (!SkillLevels.ByCode.Keys.ToHashSet().SetEquals(skills.Select(s => s.ExternalSkillCode)))
-                throw new InvalidOperationException("The skill catalogue does not match the assessment instrument.");
-
             var items = Styles.SelectMany(group => group.Prompts.Select((prompt, i) =>
                 new AssessmentItem($"{group.Dimension}:{i}", group.Dimension, prompt, null, false)))
-                .Concat(skills.Select(s => new AssessmentItem("skill:" + s.ExternalSkillCode,
-                    s.SkillCategory, s.SkillName, s.Description, true, SkillLevels.ByCode[s.ExternalSkillCode])));
+                .Concat(GeneralSkillsPilot.CreateItems());
             instrument = new() { Version = Version, Definition = JsonSerializer.Serialize(items), CreatedAt = now };
         }
 
@@ -197,7 +226,7 @@ public sealed class AssessmentService(ApplicationDbContext db, TimeProvider cloc
             case "review" when item != null && response != null:
                 next = page.Review;
                 break;
-            case "submit" when page.Position == page.Review && page.Items.All(i => page.Response(i) != null):
+            case "submit" when page.Position == page.Review && page.Items.All(i => AssessmentPage.Options(i).Contains(page.Response(i))):
                 next = page.Review;
                 attempt.SubmittedAt = clock.GetUtcNow();
                 foreach (var group in page.Items.Where(i => !i.Skill).GroupBy(i => i.Dimension))

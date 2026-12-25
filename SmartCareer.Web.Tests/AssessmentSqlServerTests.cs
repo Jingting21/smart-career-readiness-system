@@ -79,6 +79,9 @@ public sealed class AssessmentSqlServerTests
         var a = existing == null ? await service.StartAsync(first.Id)
             : (await service.ReplaceAsync(first.Id, existing.Attempt.Id, existing.Attempt.Revision, false))!;
         var b = await service.StartAsync(second.Id);
+        Assert.Equal("3.1B-GS-v2", b.Attempt.InstrumentVersion);
+        Assert.All(b.Items.Where(i => i.Skill), item =>
+            Assert.All(item.Scale!.Options, choice => Assert.False(choice.Guidance.TrimEnd().EndsWith('|'))));
         foreach (var page in new[] { a, b })
         {
             var owner = page.Attempt.UserId;
@@ -122,23 +125,24 @@ public sealed class AssessmentSqlServerTests
         }
         db.ChangeTracker.Clear();
         Assert.Equal(b.Attempt.Id, (await service.LoadAsync(second.Id))!.Attempt.Id);
-        for (var position = 2; position <= 53; position++)
+        for (var position = 2; position <= 33; position++)
         {
-            var response = position switch { 19 => "0", 20 => "Not Sure", _ => "4" };
+            var response = position switch { 19 => "No Opportunity", 20 => "Not Sure", _ => "4" };
             Assert.True(await service.MoveAsync(second.Id, b.Attempt.Id, position, "next", response));
         }
-        Assert.True(await service.MoveAsync(second.Id, b.Attempt.Id, 54, "submit", null));
-        Assert.False(await service.MoveAsync(second.Id, b.Attempt.Id, 54, "submit", null));
-        Assert.NotNull(await service.ReplaceAsync(second.Id, b.Attempt.Id, 55, true));
-        Assert.Null(await service.ReplaceAsync(second.Id, b.Attempt.Id, 55, true));
+        Assert.True(await service.MoveAsync(second.Id, b.Attempt.Id, 34, "submit", null));
+        Assert.False(await service.MoveAsync(second.Id, b.Attempt.Id, 34, "submit", null));
+        Assert.NotNull(await service.ReplaceAsync(second.Id, b.Attempt.Id, 35, true));
+        Assert.Null(await service.ReplaceAsync(second.Id, b.Attempt.Id, 35, true));
         db.ChangeTracker.Clear();
         var submitted = await db.AssessmentAttempts.Include(x => x.Scores).Include(x => x.Answers)
             .SingleAsync(x => x.Id == b.Attempt.Id);
         Assert.NotNull(submitted.SubmittedAt);
-        Assert.Equal(53, submitted.Answers.Count);
-        Assert.Equal(41, submitted.Scores.Count);
-        Assert.Single(submitted.Scores, s => s.Value == 0);
-        Assert.Single(submitted.Scores, s => s.Value == null);
+        Assert.Equal(33, submitted.Answers.Count);
+        Assert.Equal(21, submitted.Scores.Count);
+        Assert.Contains(submitted.Answers, a => a.Response == "Not Sure");
+        Assert.Contains(submitted.Answers, a => a.Response == "No Opportunity");
+        Assert.Equal(2, submitted.Scores.Count(s => s.Value == null));
         Assert.All(submitted.Scores, s => Assert.Equal(b.Attempt.Id, s.AttemptId));
     }
 }
