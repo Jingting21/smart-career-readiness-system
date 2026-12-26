@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using System.Threading.RateLimiting;
 using SmartCareer.Web.Security;
 using SmartCareer.Web.Services.CareerCatalog;
+using SmartCareer.Web.Services.CareerMatching;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -62,6 +63,7 @@ builder.Services.AddScoped<StudentDetailsValidator>();
 builder.Services.AddScoped<StudentPasswordRecoveryService>();
 builder.Services.AddScoped<StudentEmailVerificationService>();
 builder.Services.AddScoped<ICareerCatalogQueryService, CareerCatalogQueryService>();
+builder.Services.AddScoped<RiasecMatchingService>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddRateLimiter(options =>
 {
