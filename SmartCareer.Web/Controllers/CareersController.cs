@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SmartCareer.Web.Security;
+using SmartCareer.Web.Models;
 using SmartCareer.Web.Services.CareerCatalog;
 
 namespace SmartCareer.Web.Controllers;
@@ -16,8 +17,10 @@ public sealed class CareersController(ICareerCatalogQueryService careerCatalog) 
         string? query,
         string? category,
         int page = 1,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, string? interest = null)
     {
+        if (!string.IsNullOrWhiteSpace(interest) && !CareerInterest.Areas.ContainsKey(interest.Trim()))
+            return NotFound();
         var trimmedQuery = string.IsNullOrWhiteSpace(query) ? null : query.Trim();
         if (trimmedQuery is { Length: > 100 })
         {
@@ -29,7 +32,7 @@ public sealed class CareersController(ICareerCatalogQueryService careerCatalog) 
             trimmedQuery,
             category,
             page,
-            cancellationToken);
+            cancellationToken, interest);
 
         if (!result.CategoryExists)
         {
@@ -41,9 +44,11 @@ public sealed class CareersController(ICareerCatalogQueryService careerCatalog) 
 
     [HttpGet("{occupationCode}", Name = DetailsRouteName)]
     public async Task<IActionResult> Details(string occupationCode, string? query, string? category, int page = 1,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, string? interest = null)
     {
-        var viewModel = await careerCatalog.GetDetailsAsync(occupationCode, query, category, page, cancellationToken);
+        if (!string.IsNullOrWhiteSpace(interest) && !CareerInterest.Areas.ContainsKey(interest.Trim()))
+            return NotFound();
+        var viewModel = await careerCatalog.GetDetailsAsync(occupationCode, query, category, page, cancellationToken, interest);
         return viewModel is null ? NotFound() : View(viewModel);
     }
 }

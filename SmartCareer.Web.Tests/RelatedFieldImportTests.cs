@@ -89,7 +89,7 @@ public sealed class RelatedFieldImportTests
     {
         for (var directory = new DirectoryInfo(Directory.GetCurrentDirectory()); directory is not null; directory = directory.Parent)
         {
-            var path = Path.Combine(directory.FullName, "dataset-research", "related-fields", fileName);
+            var path = Path.Combine(directory.FullName, "data", "related-fields", fileName);
             if (File.Exists(path)) return path;
         }
         throw new FileNotFoundException(fileName);

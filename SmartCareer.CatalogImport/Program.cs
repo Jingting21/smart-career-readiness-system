@@ -14,7 +14,7 @@ if (dryRun == import)
 
 var repositoryRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
 var datasetRoot = GetOption(args, "--dataset")
-    ?? Path.Combine(repositoryRoot, "dataset-research", "onet-31.0");
+    ?? Path.Combine(repositoryRoot, "data", "onet-31.0");
 var reportPath = GetOption(args, "--report");
 
 try
@@ -87,7 +87,7 @@ try
     Console.WriteLine($"Target database: {target.DatabaseName}");
     Console.WriteLine($"Dataset: {CareerCatalogImportGuard.RequiredDataset}");
     Console.WriteLine($"Records: {plan.Sources.Count} source, {plan.Categories.Count} categories, " +
-                      $"{plan.Careers.Count} careers, {plan.Skills.Count} skills, " +
+                      $"{plan.Careers.Count} careers, {plan.Interests.Count} OI values, {plan.Skills.Count} skills, " +
                       $"{plan.CareerSkills.Count} career-skill relationships, " +
                       $"{plan.CareerTasks.Count} career tasks, {plan.EducationRatings.Count} education ratings, " +
                       $"{plan.TrainingRatings.Count} training ratings, {plan.JobZoneDefinitions.Count} Job Zone definitions, " +

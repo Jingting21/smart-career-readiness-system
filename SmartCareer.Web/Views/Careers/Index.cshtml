@@ -1,5 +1,14 @@
 @model SmartCareer.Web.ViewModels.CareerExplorerViewModel
 @{
+    var descriptions = new Dictionary<string, string>
+    {
+        ["Realistic"] = "Building and fixing things",
+        ["Investigative"] = "Researching and solving problems",
+        ["Artistic"] = "Creating and designing",
+        ["Social"] = "Helping and teaching people",
+        ["Enterprising"] = "Leading and persuading",
+        ["Conventional"] = "Organising information and following procedures"
+    };
     ViewData["Title"] = "Career Explorer";
     var firstResult = Model.FilteredCount == 0 ? 0 : ((Model.CurrentPage - 1) * Model.PageSize) + 1;
     var lastResult = Math.Min(Model.CurrentPage * Model.PageSize, Model.FilteredCount);
@@ -28,7 +37,7 @@
     }
     else
     {
-        <form class="career-search" method="get" asp-controller="Careers" asp-action="Index" asp-fragment="career-results" role="search">
+        <form class="career-search @(Model.HasInterestData ? "career-search-interests" : null)" method="get" asp-controller="Careers" asp-action="Index" asp-fragment="career-results" role="search">
             @if (!string.IsNullOrWhiteSpace(Model.SelectedCategorySlug))
             {
                 <input type="hidden" name="category" value="@Model.SelectedCategorySlug" />
@@ -40,8 +49,32 @@
                 <span id="career-query-help">Search by career title, description, or category.</span>
                 <span id="career-query-error" class="text-danger" asp-validation-for="Query"></span>
             </div>
+            @if (Model.HasInterestData)
+            {
+                <div class="career-search-field">
+                    <label for="career-interest">Interest area</label>
+                    <select name="interest" id="career-interest" class="form-select" aria-describedby="interest-help">
+                        <option value="">All interests</option>
+                        @foreach (var area in SmartCareer.Web.Models.CareerInterest.Areas)
+                        {
+                            <option value="@area.Key" selected="@(Model.SelectedInterest == area.Key)">
+                                @area.Value – @descriptions[area.Value]
+                            </option>
+                        }
+                    </select>
+                </div>
+            }
             <button class="btn btn-primary" type="submit">Search</button>
         </form>
+        @if (Model.HasInterestData)
+        {
+            <p id="interest-help">Browse careers where this area has the highest interest rating, including ties.
+                This filter uses job data and gives no personal recommendation.</p>
+            <small>SmartCareer selected and reformatted data from the <a href="https://www.onetcenter.org/license_db.html">O*NET 31.0 Database</a>,
+                U.S. Department of Labor, Employment and Training Administration.
+                <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.
+                O*NET® is a trademark of USDOL/ETA. USDOL/ETA has not endorsed these changes.</small>
+        }
 
         <section class="career-categories" aria-labelledby="category-heading">
             <div class="career-section-heading">
@@ -49,7 +82,7 @@
             </div>
             <nav class="category-chips" aria-label="Filter careers by category">
                 <a class="category-chip @(Model.SelectedCategorySlug is null ? "selected" : null)"
-                   asp-controller="Careers" asp-action="Index" asp-route-query="@Model.Query" asp-fragment="career-results"
+                   asp-controller="Careers" asp-action="Index" asp-route-interest="@Model.SelectedInterest" asp-route-query="@Model.Query" asp-fragment="career-results"
                    aria-current="@(Model.SelectedCategorySlug is null ? "true" : null)">
                     <span>All Careers</span><b>@Model.TotalActiveCareers</b>
                 </a>
@@ -57,7 +90,7 @@
                 {
                     var selected = category.Slug == Model.SelectedCategorySlug;
                     <a class="category-chip @(selected ? "selected" : null)"
-                       asp-controller="Careers" asp-action="Index" asp-route-category="@category.Slug" asp-route-query="@Model.Query"
+                       asp-controller="Careers" asp-action="Index" asp-route-category="@category.Slug" asp-route-interest="@Model.SelectedInterest" asp-route-query="@Model.Query"
                        asp-fragment="career-results" aria-current="@(selected ? "true" : null)">
                         <span>@category.Name</span><b>@category.ActiveCareerCount</b>
                     </a>
@@ -75,7 +108,7 @@
                     }
                     else
                     {
-                        <p>No careers match the current search and category.</p>
+                        <p>No careers match the current filters.</p>
                     }
                 </div>
                 @if (Model.HasActiveFilters)
@@ -89,6 +122,10 @@
                         {
                             <span><strong>Category:</strong> @Model.SelectedCategoryName</span>
                         }
+                        @if (Model.SelectedInterest is not null)
+                        {
+                            <span><strong>Interest:</strong> @SmartCareer.Web.Models.CareerInterest.Areas[Model.SelectedInterest]</span>
+                        }
                         <a asp-controller="Careers" asp-action="Index" asp-fragment="career-results" class="clear-filters">Clear filters</a>
                     </div>
                 }
@@ -98,7 +135,7 @@
             {
                 <div class="career-empty" role="status">
                     <span class="feature-icon" aria-hidden="true">⌕</span>
-                    <h3>No careers matched your search</h3>
+                    <h3>No careers found</h3>
                     <p>Check the spelling, try a broader keyword, or explore all careers.</p>
                     <a class="btn btn-soft" asp-controller="Careers" asp-action="Index" asp-fragment="career-results">Clear search and filters</a>
                 </div>
@@ -113,7 +150,7 @@
                             <h3>@career.Title</h3>
                             <p>@career.Description</p>
                             <a class="career-card-link" asp-route="CareerDetails"
-                               asp-route-occupationCode="@career.OccupationCode" asp-route-query="@Model.Query"
+                               asp-route-occupationCode="@career.OccupationCode" asp-route-interest="@Model.SelectedInterest" asp-route-query="@Model.Query"
                                asp-route-category="@Model.SelectedCategorySlug" asp-route-page="@Model.CurrentPage">View Details <span aria-hidden="true">→</span></a>
                         </article>
                     }
@@ -124,12 +161,12 @@
                     <nav class="career-pagination" aria-label="Career result pages">
                         <a class="page-link @(Model.CurrentPage == 1 ? "disabled" : null)" aria-disabled="@(Model.CurrentPage == 1 ? "true" : null)"
                            tabindex="@(Model.CurrentPage == 1 ? "-1" : null)" asp-controller="Careers" asp-action="Index"
-                           asp-route-query="@Model.Query" asp-route-category="@Model.SelectedCategorySlug" asp-route-page="@(Model.CurrentPage - 1)"
+                           asp-route-interest="@Model.SelectedInterest" asp-route-query="@Model.Query" asp-route-category="@Model.SelectedCategorySlug" asp-route-page="@(Model.CurrentPage - 1)"
                            asp-fragment="career-results">Previous</a>
                         <span>Page @Model.CurrentPage of @Model.TotalPages</span>
                         <a class="page-link @(Model.CurrentPage == Model.TotalPages ? "disabled" : null)" aria-disabled="@(Model.CurrentPage == Model.TotalPages ? "true" : null)"
                            tabindex="@(Model.CurrentPage == Model.TotalPages ? "-1" : null)" asp-controller="Careers" asp-action="Index"
-                           asp-route-query="@Model.Query" asp-route-category="@Model.SelectedCategorySlug" asp-route-page="@(Model.CurrentPage + 1)"
+                           asp-route-interest="@Model.SelectedInterest" asp-route-query="@Model.Query" asp-route-category="@Model.SelectedCategorySlug" asp-route-page="@(Model.CurrentPage + 1)"
                            asp-fragment="career-results">Next</a>
                     </nav>
                 }

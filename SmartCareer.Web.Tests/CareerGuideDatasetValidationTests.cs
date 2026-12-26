@@ -109,7 +109,7 @@ public sealed class CareerGuideDatasetValidationTests
     {
         for (var directory = new DirectoryInfo(Directory.GetCurrentDirectory()); directory is not null; directory = directory.Parent)
         {
-            var dataset = Path.Combine(directory.FullName, "dataset-research", "onet-31.0");
+            var dataset = Path.Combine(directory.FullName, "data", "onet-31.0");
             if (File.Exists(Path.Combine(dataset, "smartcareer-175-career-selection-manifest-approved.csv")))
                 return new CareerCatalogDatasetPaths(dataset);
         }

@@ -822,6 +822,34 @@ namespace SmartCareer.Web.Migrations
                         });
                 });
 
+            modelBuilder.Entity("SmartCareer.Web.Models.CareerInterest", b =>
+                {
+                    b.Property<int>("CareerId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ElementId")
+                        .HasMaxLength(7)
+                        .HasColumnType("nvarchar(7)");
+
+                    b.Property<string>("SourceVersion")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<decimal>("Value")
+                        .HasPrecision(3, 2)
+                        .HasColumnType("decimal(3,2)");
+
+                    b.HasKey("CareerId", "ElementId");
+
+                    b.ToTable("CareerInterests", t =>
+                        {
+                            t.HasCheckConstraint("CK_CareerInterests_ElementId", "[ElementId] IN ('1.B.1.a','1.B.1.b','1.B.1.c','1.B.1.d','1.B.1.e','1.B.1.f')");
+
+                            t.HasCheckConstraint("CK_CareerInterests_Value", "[Value] BETWEEN 1 AND 7");
+                        });
+                });
+
             modelBuilder.Entity("SmartCareer.Web.Models.CareerJobZone", b =>
                 {
                     b.Property<int>("CareerJobZoneId")
@@ -1372,6 +1400,17 @@ namespace SmartCareer.Web.Migrations
                     b.Navigation("Career");
                 });
 
+            modelBuilder.Entity("SmartCareer.Web.Models.CareerInterest", b =>
+                {
+                    b.HasOne("SmartCareer.Web.Models.Career", "Career")
+                        .WithMany("Interests")
+                        .HasForeignKey("CareerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Career");
+                });
+
             modelBuilder.Entity("SmartCareer.Web.Models.CareerJobZone", b =>
                 {
                     b.HasOne("SmartCareer.Web.Models.Career", "Career")
@@ -1452,6 +1491,8 @@ namespace SmartCareer.Web.Migrations
                     b.Navigation("CareerTasks");
 
                     b.Navigation("CareerTrainingRatings");
+
+                    b.Navigation("Interests");
                 });
 
             modelBuilder.Entity("SmartCareer.Web.Models.CareerCategory", b =>

@@ -12,7 +12,9 @@ public sealed class CareerExplorerViewModel
     public int PageSize { get; init; }
     public int TotalPages { get; init; }
     public bool IsCatalogueAvailable => TotalActiveCareers > 0;
-    public bool HasActiveFilters => !string.IsNullOrWhiteSpace(Query) || !string.IsNullOrWhiteSpace(SelectedCategorySlug);
+    public string? SelectedInterest { get; init; }
+    public bool HasInterestData { get; init; }
+    public bool HasActiveFilters => SelectedInterest is not null || !string.IsNullOrWhiteSpace(Query) || !string.IsNullOrWhiteSpace(SelectedCategorySlug);
     public string? SelectedCategoryName => Categories
         .FirstOrDefault(category => category.Slug == SelectedCategorySlug)?.Name;
 }

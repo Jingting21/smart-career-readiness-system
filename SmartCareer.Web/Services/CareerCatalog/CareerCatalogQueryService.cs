@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using SmartCareer.Web.Data;
+using SmartCareer.Web.Models;
 using SmartCareer.Web.ViewModels;
 
 namespace SmartCareer.Web.Services.CareerCatalog;
@@ -12,8 +13,11 @@ public sealed class CareerCatalogQueryService(ApplicationDbContext dbContext) : 
         string? query,
         string? categorySlug,
         int page,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, string? interest = null)
     {
+        interest = string.IsNullOrWhiteSpace(interest) ? null : interest.Trim();
+        if (interest is not null && !CareerInterest.Areas.ContainsKey(interest))
+            throw new ArgumentException("Unknown interest area.", nameof(interest));
         query = string.IsNullOrWhiteSpace(query) ? null : query.Trim();
         categorySlug = string.IsNullOrWhiteSpace(categorySlug) ? null : categorySlug.Trim();
 
@@ -44,6 +48,15 @@ public sealed class CareerCatalogQueryService(ApplicationDbContext dbContext) : 
 
         var totalActiveCareers = await activeCareers.CountAsync(cancellationToken);
         var filteredCareers = activeCareers;
+
+        if (interest is not null)
+        {
+            filteredCareers = filteredCareers.Where(career =>
+                career.Interests.Count == CareerInterest.Areas.Count &&
+                career.Interests.All(item => item.SourceVersion == "31.0") &&
+                career.Interests.Any(item => item.ElementId == interest &&
+                    item.Value == career.Interests.Max(other => other.Value)));
+        }
 
         if (categorySlug is not null && categoryExists)
         {
@@ -87,6 +100,8 @@ public sealed class CareerCatalogQueryService(ApplicationDbContext dbContext) : 
             new CareerExplorerViewModel
             {
                 Query = query,
+                SelectedInterest = interest,
+                HasInterestData = await activeCareers.AnyAsync(career => career.Interests.Any(), cancellationToken),
                 SelectedCategorySlug = categorySlug,
                 Categories = categories,
                 Careers = careers,
@@ -101,7 +116,7 @@ public sealed class CareerCatalogQueryService(ApplicationDbContext dbContext) : 
 
     public async Task<CareerDetailsViewModel?> GetDetailsAsync(
         string occupationCode, string? explorerQuery, string? explorerCategory, int explorerPage,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, string? interest = null)
     {
         if (string.IsNullOrWhiteSpace(occupationCode)) return null;
         explorerQuery = string.IsNullOrWhiteSpace(explorerQuery) ? null : explorerQuery.Trim();
@@ -187,7 +202,8 @@ public sealed class CareerCatalogQueryService(ApplicationDbContext dbContext) : 
             RelatedWorkExperience = BuildTrainingDistribution(training, "RW", "Related Work Experience"),
             JobZone = jobZone,
             RelatedFieldsOfStudy = relatedFields,
-            ExplorerQuery = explorerQuery, ExplorerCategory = explorerCategory, ExplorerPage = Math.Max(1, explorerPage)
+            ExplorerQuery = explorerQuery, ExplorerCategory = explorerCategory, ExplorerPage = Math.Max(1, explorerPage),
+            ExplorerInterest = interest
         };
     }
 

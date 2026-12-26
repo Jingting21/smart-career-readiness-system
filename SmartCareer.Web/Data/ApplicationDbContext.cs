@@ -12,6 +12,7 @@ namespace SmartCareer.Web.Data
         public DbSet<AssessmentAttempt> AssessmentAttempts => Set<AssessmentAttempt>();
         public DbSet<AssessmentInstrument> AssessmentInstruments => Set<AssessmentInstrument>();
         public DbSet<Career> Careers => Set<Career>();
+        public DbSet<CareerInterest> CareerInterests => Set<CareerInterest>();
         public DbSet<Skill> Skills => Set<Skill>();
         public DbSet<CareerSkill> CareerSkills => Set<CareerSkill>();
         public DbSet<CareerTask> CareerTasks => Set<CareerTask>();
@@ -34,6 +35,22 @@ namespace SmartCareer.Web.Data
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
+
+            modelBuilder.Entity<CareerInterest>(entity =>
+            {
+                entity.HasKey(item => new { item.CareerId, item.ElementId });
+                entity.Property(item => item.ElementId).HasMaxLength(7);
+                entity.Property(item => item.SourceVersion).HasMaxLength(20);
+                entity.Property(item => item.Value).HasPrecision(3, 2);
+                entity.HasOne(item => item.Career).WithMany(career => career.Interests)
+                    .HasForeignKey(item => item.CareerId).OnDelete(DeleteBehavior.Restrict);
+                entity.ToTable(table =>
+                {
+                    table.HasCheckConstraint("CK_CareerInterests_Value", "[Value] BETWEEN 1 AND 7");
+                    table.HasCheckConstraint("CK_CareerInterests_ElementId",
+                        "[ElementId] IN ('1.B.1.a','1.B.1.b','1.B.1.c','1.B.1.d','1.B.1.e','1.B.1.f')");
+                });
+            });
 
             modelBuilder.Entity<AssessmentAttempt>(entity =>
             {

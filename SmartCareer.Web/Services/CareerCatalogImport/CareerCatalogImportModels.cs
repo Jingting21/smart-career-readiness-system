@@ -83,8 +83,11 @@ public sealed record CareerCatalogProvenance(
     string ManifestSha256,
     string Attribution);
 
+public sealed record CareerInterestImportRecord(string OccupationCode, string ElementId, decimal Value, string SourceVersion);
+
 public sealed class CareerCatalogImportPlan
 {
+    public required IReadOnlyList<CareerInterestImportRecord> Interests { get; init; }
     public required IReadOnlyList<CareerCategoryImportRecord> Categories { get; init; }
     public required IReadOnlyList<CareerImportRecord> Careers { get; init; }
     public required IReadOnlyList<SkillImportRecord> Skills { get; init; }
@@ -111,6 +114,7 @@ public sealed record CareerCatalogDatasetPaths(string RootDirectory)
     public string ArchivePath => Path.Combine(RootDirectory, "db_31_0_json.zip");
     public string RawDirectory => Path.Combine(RootDirectory, "raw", "db_31_0_json");
     public string OccupationsPath => Path.Combine(RawDirectory, "occupation_data.json");
+    public string InterestsPath => Path.Combine(RawDirectory, "career_interest_types.json");
     public string EssentialSkillsPath => Path.Combine(RawDirectory, "essential_skills.json");
     public string TransferableSkillsPath => Path.Combine(RawDirectory, "transferable_skills.json");
     public string ContentModelPath => Path.Combine(RawDirectory, "content_model_reference.json");
@@ -130,6 +134,7 @@ public sealed record CareerCatalogDryRunReport(
     bool DatabaseWritesPerformed,
     int CareerCategories,
     int Careers,
+    int CareerInterests,
     int Skills,
     int EssentialSkills,
     int TransferableSkills,

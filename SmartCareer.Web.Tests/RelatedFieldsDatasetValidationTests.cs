@@ -133,10 +133,12 @@ public sealed class RelatedFieldsDatasetValidationTests
     {
         for (var directory = new DirectoryInfo(Directory.GetCurrentDirectory()); directory is not null; directory = directory.Parent)
         {
-            var root = Path.Combine(directory.FullName, "dataset-research");
-            if (Directory.Exists(root)) return Path.Combine([root, .. parts]);
+            var root = Path.Combine(directory.FullName, "data");
+            if (File.Exists(Path.Combine(directory.FullName, "SmartCareer.Web", "SmartCareer.Web.csproj")) &&
+                File.Exists(Path.Combine(root, "onet-31.0", "smartcareer-175-career-selection-manifest-approved.csv")))
+                return Path.Combine([root, .. parts]);
         }
 
-        throw new DirectoryNotFoundException("Could not locate dataset-research.");
+        throw new DirectoryNotFoundException("Could not locate the SmartCareer repository with its approved O*NET manifest.");
     }
 }

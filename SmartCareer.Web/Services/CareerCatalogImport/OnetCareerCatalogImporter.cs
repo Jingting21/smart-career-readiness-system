@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using SmartCareer.Web.Models;
 
 namespace SmartCareer.Web.Services.CareerCatalogImport;
 
@@ -81,7 +82,9 @@ public sealed class OnetCareerCatalogImporter
 
         var expectedHashes = ReadChecksums(paths.ChecksumsPath, errors);
         ValidateHashes(paths, expectedHashes, errors);
+        if (errors.Count > 0) return EmptyPlan(errors, warnings);
         ValidateExtractedFilesAgainstArchive(paths, errors);
+        if (errors.Count > 0) return EmptyPlan(errors, warnings);
 
         var metadata = ReadJson<SourceMetadata>(paths.SourceMetadataPath);
         ValidateMetadata(metadata, errors);
@@ -232,6 +235,7 @@ public sealed class OnetCareerCatalogImporter
             assignment.DomainSource, SourceVersion)).ToList();
 
         ValidatePlan(ExpectedCategories, careers, skills, careerSkills, sources, manifest, errors);
+        var interests = ReadInterests(paths.InterestsPath, careers, errors);
         warnings.Add("Responsibilities and Qualifications remain null: the four-table schema cannot preserve structured O*NET tasks or education/training records without lossy concatenation.");
         warnings.Add("Career.SourceUpdatedOn remains null: O*NET occupation_data has no row update date and the release date has only month-level precision.");
         warnings.Add("Per-rating update dates remain report-only because CareerSkill has no matching source-date column.");
@@ -240,6 +244,7 @@ public sealed class OnetCareerCatalogImporter
         {
             Categories = ExpectedCategories,
             Careers = careers,
+            Interests = interests,
             Skills = skills,
             CareerSkills = careerSkills,
             CareerTasks = careerTasks,
@@ -263,6 +268,7 @@ public sealed class OnetCareerCatalogImporter
             DatabaseWritesPerformed: false,
             plan.Categories.Count,
             plan.Careers.Count,
+            plan.Interests.Count,
             plan.Skills.Count,
             plan.Skills.Count(skill => skill.SkillCategory == "Essential"),
             plan.Skills.Count(skill => skill.SkillCategory == "Transferable"),
@@ -493,7 +499,7 @@ public sealed class OnetCareerCatalogImporter
         var files = new[]
         {
             paths.ManifestPath, paths.ValidationReportPath, paths.ChecksumsPath, paths.SourceMetadataPath,
-            paths.ArchivePath, paths.OccupationsPath, paths.EssentialSkillsPath, paths.TransferableSkillsPath,
+            paths.ArchivePath, paths.OccupationsPath, paths.InterestsPath, paths.EssentialSkillsPath, paths.TransferableSkillsPath,
             paths.ContentModelPath, paths.ScalesPath, paths.TaskStatementsPath, paths.TaskRatingsPath,
             paths.EducationPath, paths.EducationCategoriesPath, paths.TrainingAndExperiencePath,
             paths.TrainingAndExperienceCategoriesPath, paths.JobZonesPath, paths.JobZoneReferencePath
@@ -546,7 +552,7 @@ public sealed class OnetCareerCatalogImporter
         using var archive = ZipFile.OpenRead(paths.ArchivePath);
         foreach (var file in new[]
                  {
-                     paths.OccupationsPath, paths.EssentialSkillsPath, paths.TransferableSkillsPath,
+                     paths.OccupationsPath, paths.InterestsPath, paths.EssentialSkillsPath, paths.TransferableSkillsPath,
                      paths.ContentModelPath, paths.ScalesPath, paths.TaskStatementsPath, paths.TaskRatingsPath,
                      paths.EducationPath, paths.EducationCategoriesPath, paths.TrainingAndExperiencePath,
                      paths.TrainingAndExperienceCategoriesPath, paths.JobZonesPath, paths.JobZoneReferencePath
@@ -723,11 +729,46 @@ public sealed class OnetCareerCatalogImporter
     private static CareerCatalogImportPlan EmptyPlan(IReadOnlyList<string> errors, IReadOnlyList<string> warnings) =>
         new()
         {
-            Categories = [], Careers = [], Skills = [], CareerSkills = [], CareerTasks = [],
+            Categories = [], Careers = [], Interests = [], Skills = [], CareerSkills = [], CareerTasks = [],
             EducationRatings = [], TrainingRatings = [], JobZoneDefinitions = [], CareerJobZones = [], Sources = [],
             Provenance = new CareerCatalogProvenance("", "", default, "", "", "", "", Attribution),
             Errors = errors, Warnings = warnings
         };
+
+    private static List<CareerInterestImportRecord> ReadInterests(
+        string path, IReadOnlyList<CareerImportRecord> careers, ICollection<string> errors)
+    {
+        var approved = careers.Select(c => c.OccupationCode).ToHashSet(StringComparer.Ordinal);
+        var interests = new List<CareerInterestImportRecord>();
+        foreach (var row in ReadJson<OnetTable<SkillRatingRow>>(path).Rows)
+        {
+            if (row.ScaleId != "OI" || !approved.Contains(row.OccupationCode)) continue;
+            if (!CareerInterest.Areas.TryGetValue(row.ElementId, out var name) || name != row.ElementName)
+                errors.Add($"Unexpected OI element for {row.OccupationCode}: {row.ElementId} ({row.ElementName}).");
+            interests.Add(new(row.OccupationCode, row.ElementId, row.DataValue, SourceVersion));
+        }
+        ValidateInterests(careers, interests, errors);
+        return interests;
+    }
+
+    public static void ValidateInterests(IReadOnlyList<CareerImportRecord> careers,
+        IReadOnlyList<CareerInterestImportRecord> interests, ICollection<string> errors)
+    {
+        var approved = careers.Select(c => c.OccupationCode).ToHashSet(StringComparer.Ordinal);
+        if (approved.Count != 175 || careers.Count != 175 || careers.Any(c => c.SourceVersion != SourceVersion))
+            errors.Add("OI requires 175 distinct O*NET 31.0 careers.");
+        var seen = new HashSet<(string, string)>();
+        foreach (var item in interests)
+        {
+            if (!approved.Contains(item.OccupationCode) || !CareerInterest.Areas.ContainsKey(item.ElementId) ||
+                item.Value is < 1 or > 7 || decimal.Round(item.Value, 2) != item.Value ||
+                item.SourceVersion != SourceVersion || !seen.Add((item.OccupationCode, item.ElementId)))
+                errors.Add($"Invalid or duplicate OI value for {item.OccupationCode} / {item.ElementId}.");
+        }
+        foreach (var code in approved)
+            if (CareerInterest.Areas.Keys.Any(id => !seen.Contains((code, id))))
+                errors.Add($"Incomplete OI profile for {code}.");
+    }
 
     private sealed record ManifestRow(
         string OccupationCode, string SourceTitle, string Title, string Category, string ReviewStatus);

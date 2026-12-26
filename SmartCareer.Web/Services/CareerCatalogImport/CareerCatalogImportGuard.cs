@@ -30,7 +30,7 @@ public static class CareerCatalogImportGuard
     public const string RequiredDatabase = "SmartCareerDB";
     public const string RequiredServer = "DESKTOP-N7746K8";
     public const string RequiredDataset = "O*NET 31.0";
-    public const string RequiredMigration = "20261028162141_AddEducationAndPreparationSchema";
+    public const string RequiredMigration = "20261226182531_AddCareerInterests";
 
     public static IReadOnlyList<string> Validate(
         CareerCatalogImportConfirmation confirmation,
@@ -56,10 +56,9 @@ public static class CareerCatalogImportGuard
             errors.Add($"Connection data source '{target.DataSource}' is not an approved local SQL Server alias.");
         }
 
-        if (!target.AppliedMigrations.Contains(RequiredMigration, StringComparer.Ordinal) ||
-            target.AppliedMigrations.LastOrDefault() != RequiredMigration)
+        if (!target.AppliedMigrations.Contains(RequiredMigration, StringComparer.Ordinal))
         {
-            errors.Add($"Expected latest migration '{RequiredMigration}' is not applied.");
+            errors.Add($"Required migration '{RequiredMigration}' is not applied.");
         }
 
         if (target.PendingMigrations.Count != 0)

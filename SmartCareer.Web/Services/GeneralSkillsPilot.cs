@@ -1,6 +1,6 @@
 namespace SmartCareer.Web.Services;
 
-// SmartCareer-authored pilot. See assessment-review/general-skills-research/round1-v1-questionnaire-draft.md.
+// SmartCareer-authored experimental General Skills pilot.
 // Definitions: O*NET® 31.0 Database, USDOL/ETA, CC BY 4.0. No OSKI items are used.
 public sealed record AssessmentOption(string Value, string Guidance);
 public sealed record AssessmentScale(string Name, string Instructions, AssessmentOption[] Options);

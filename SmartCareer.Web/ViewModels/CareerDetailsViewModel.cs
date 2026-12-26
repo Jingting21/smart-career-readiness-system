@@ -22,6 +22,7 @@ public sealed class CareerDetailsViewModel
     public string? ExplorerQuery { get; init; }
     public string? ExplorerCategory { get; init; }
     public int ExplorerPage { get; init; } = 1;
+    public string? ExplorerInterest { get; init; }
     public bool HasDifferentSourceTitle => !string.Equals(Title, SourceTitle, StringComparison.Ordinal);
 }
 

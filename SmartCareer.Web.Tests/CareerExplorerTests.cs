@@ -192,7 +192,11 @@ public sealed class CareerExplorerTests
         Assert.Contains("asp-route-query=\"@Model.Query\" asp-route-category=\"@Model.SelectedCategorySlug\" asp-route-page=", view);
         Assert.Contains("Active filters", view);
         Assert.Contains("SelectedCategoryName", view);
-        Assert.Contains("No careers matched your search", view);
+        Assert.Contains("No careers found", view);
+        Assert.Contains("name=\"interest\"", view);
+        Assert.Equal(5, CountOccurrences(view, "asp-route-interest=\"@Model.SelectedInterest\""));
+        Assert.Contains("asp-route-interest=\"@Model.ExplorerInterest\"", ReadWebFile("Views", "Careers", "Details.cshtml"));
+        Assert.Contains("CC BY 4.0", view);
         Assert.Contains("Career catalogue unavailable", view);
         Assert.DoesNotContain("LocalReviewNote", view);
         Assert.Contains("asp-route=\"CareerDetails\"", view);

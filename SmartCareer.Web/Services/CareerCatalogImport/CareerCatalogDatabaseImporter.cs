@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using SmartCareer.Web.Data;
 using SmartCareer.Web.Models;
 
@@ -22,6 +21,23 @@ public sealed class CareerCatalogDatabaseImporter(ApplicationDbContext dbContext
             throw new InvalidOperationException("An invalid career catalogue plan cannot be imported.");
         }
 
+        if (dbContext.ChangeTracker.HasChanges())
+            throw new InvalidOperationException("Use a context without pending changes for catalogue import.");
+        var errors = new List<string>();
+        OnetCareerCatalogImporter.ValidateInterests(plan.Careers, plan.Interests, errors);
+        if (errors.Count > 0) throw new InvalidOperationException(string.Join(Environment.NewLine, errors));
+
+        await using var transaction = dbContext.Database.IsRelational()
+            ? await dbContext.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+        var outcome = await ApplyValidatedAsync(plan, cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
+        return outcome;
+    }
+
+    private async Task<CareerCatalogDatabaseImportOutcome> ApplyValidatedAsync(
+        CareerCatalogImportPlan plan, CancellationToken cancellationToken)
+    {
         var existingCounts = new[]
         {
             await dbContext.CareerCategories.CountAsync(cancellationToken),
@@ -29,7 +45,8 @@ public sealed class CareerCatalogDatabaseImporter(ApplicationDbContext dbContext
             await dbContext.Skills.CountAsync(cancellationToken),
             await dbContext.CareerSkills.CountAsync(cancellationToken),
             await dbContext.CareerCatalogSources.CountAsync(cancellationToken),
-            await dbContext.CareerTasks.CountAsync(cancellationToken)
+            await dbContext.CareerTasks.CountAsync(cancellationToken),
+            await dbContext.CareerInterests.CountAsync(cancellationToken)
         };
 
         if (existingCounts.Any(count => count != 0))
@@ -41,145 +58,148 @@ public sealed class CareerCatalogDatabaseImporter(ApplicationDbContext dbContext
                     "No records were changed; destructive replacement is intentionally unsupported.");
             }
 
+            var stored = await dbContext.CareerInterests.AsNoTracking()
+                .Select(item => new CareerInterestImportRecord(item.Career.OccupationCode, item.ElementId,
+                    item.Value, item.SourceVersion)).ToListAsync(cancellationToken);
+            if (stored.Count != 0 && !stored.ToHashSet().SetEquals(plan.Interests))
+                throw new InvalidOperationException("Existing OI data is partial or conflicts with the approved plan.");
+
             var existingTaskCount = await dbContext.CareerTasks.CountAsync(cancellationToken);
-            if (existingTaskCount != plan.CareerTasks.Count ||
-                !await MatchesTasksExactlyAsync(plan, cancellationToken))
+            var tasksCurrent = existingTaskCount == plan.CareerTasks.Count &&
+                await MatchesTasksExactlyAsync(plan, cancellationToken);
+            var preparationCurrent = await MatchesPreparationExactlyAsync(plan, cancellationToken);
+            if (tasksCurrent && preparationCurrent && stored.Count != 0)
+                return CareerCatalogDatabaseImportOutcome.AlreadyCurrent;
+
+            if (!tasksCurrent)
             {
                 if (existingTaskCount != 0)
                     throw new InvalidOperationException("Career task data is partial or does not match the validated plan. No records were changed.");
                 await InsertTasksIntoExistingCatalogueAsync(plan, cancellationToken);
             }
 
-            if (await MatchesPreparationExactlyAsync(plan, cancellationToken))
-                return CareerCatalogDatabaseImportOutcome.AlreadyCurrent;
-
-            var preparationCounts = new[]
+            if (!preparationCurrent)
             {
-                await dbContext.CareerEducationRatings.CountAsync(cancellationToken),
-                await dbContext.CareerTrainingRatings.CountAsync(cancellationToken),
-                await dbContext.JobZoneDefinitions.CountAsync(cancellationToken),
-                await dbContext.CareerJobZones.CountAsync(cancellationToken)
-            };
-            if (preparationCounts.Any(count => count != 0))
-                throw new InvalidOperationException("Education and preparation data is partial or does not match the validated plan. No records were changed.");
+                var preparationCounts = new[]
+                {
+                    await dbContext.CareerEducationRatings.CountAsync(cancellationToken),
+                    await dbContext.CareerTrainingRatings.CountAsync(cancellationToken),
+                    await dbContext.JobZoneDefinitions.CountAsync(cancellationToken),
+                    await dbContext.CareerJobZones.CountAsync(cancellationToken)
+                };
+                if (preparationCounts.Any(count => count != 0))
+                    throw new InvalidOperationException("Education and preparation data is partial or does not match the validated plan.");
+                var careerIds = await dbContext.Careers.AsNoTracking().ToDictionaryAsync(
+                    career => career.OccupationCode, career => career.CareerId, StringComparer.Ordinal, cancellationToken);
+                AddPreparationEntities(plan, careerIds);
+            }
 
-            await InsertPreparationIntoExistingCatalogueAsync(plan, cancellationToken);
+            if (stored.Count == 0)
+            {
+                var careersByCode = await dbContext.Careers.ToDictionaryAsync(
+                    career => career.OccupationCode, StringComparer.Ordinal, cancellationToken);
+                AddInterests(plan, careersByCode);
+            }
+            await dbContext.SaveChangesAsync(cancellationToken);
             return CareerCatalogDatabaseImportOutcome.Imported;
         }
 
-        IDbContextTransaction? transaction = null;
-        if (dbContext.Database.IsRelational())
-        {
-            transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-        }
-
-        try
-        {
-            var categories = plan.Categories.ToDictionary(
-                record => record.Slug,
-                record => new CareerCategory
-                {
-                    CategoryName = record.CategoryName,
-                    Slug = record.Slug,
-                    Description = record.Description,
-                    DisplayOrder = record.DisplayOrder,
-                    IsActive = true
-                },
-                StringComparer.Ordinal);
-
-            var skills = plan.Skills.ToDictionary(
-                record => record.ExternalSkillCode,
-                record => new Skill
-                {
-                    ExternalSkillCode = record.ExternalSkillCode,
-                    SkillName = record.SkillName,
-                    SkillCategory = record.SkillCategory,
-                    Description = record.Description,
-                    IsActive = true
-                },
-                StringComparer.Ordinal);
-
-            var timestamp = DateTime.UtcNow;
-            var sources = plan.Sources.Select(record => new CareerCatalogSource
+        var categories = plan.Categories.ToDictionary(
+            record => record.Slug,
+            record => new CareerCategory
             {
+                CategoryName = record.CategoryName,
+                Slug = record.Slug,
+                Description = record.Description,
+                DisplayOrder = record.DisplayOrder,
+                IsActive = true
+            },
+            StringComparer.Ordinal);
+
+        var skills = plan.Skills.ToDictionary(
+            record => record.ExternalSkillCode,
+            record => new Skill
+            {
+                ExternalSkillCode = record.ExternalSkillCode,
+                SkillName = record.SkillName,
+                SkillCategory = record.SkillCategory,
+                Description = record.Description,
+                IsActive = true
+            },
+            StringComparer.Ordinal);
+
+        var timestamp = DateTime.UtcNow;
+        var sources = plan.Sources.Select(record => new CareerCatalogSource
+        {
+            SourceName = record.SourceName,
+            SourceVersion = record.SourceVersion,
+            OfficialSourceUrl = record.OfficialSourceUrl,
+            LicenseName = record.LicenseName,
+            LicenseUrl = record.LicenseUrl,
+            RetrievedOn = record.RetrievedOn,
+            AttributionText = record.AttributionText
+        }).ToList();
+
+        var careers = plan.Careers.ToDictionary(
+            record => record.OccupationCode,
+            record => new Career
+            {
+                OccupationCode = record.OccupationCode,
+                SourceTitle = record.SourceTitle,
+                Title = record.Title,
+                Category = categories[record.CategorySlug],
+                Description = record.Description,
+                Responsibilities = null,
+                Qualifications = null,
                 SourceName = record.SourceName,
                 SourceVersion = record.SourceVersion,
-                OfficialSourceUrl = record.OfficialSourceUrl,
-                LicenseName = record.LicenseName,
-                LicenseUrl = record.LicenseUrl,
-                RetrievedOn = record.RetrievedOn,
-                AttributionText = record.AttributionText
-            }).ToList();
+                SourceUpdatedOn = record.SourceUpdatedOn,
+                RequiresLocalReview = record.RequiresLocalReview,
+                LocalReviewNote = record.LocalReviewNote,
+                IsActive = true,
+                CreatedAt = timestamp,
+                UpdatedAt = timestamp
+            },
+            StringComparer.Ordinal);
 
-            var careers = plan.Careers.ToDictionary(
-                record => record.OccupationCode,
-                record => new Career
-                {
-                    OccupationCode = record.OccupationCode,
-                    SourceTitle = record.SourceTitle,
-                    Title = record.Title,
-                    Category = categories[record.CategorySlug],
-                    Description = record.Description,
-                    Responsibilities = null,
-                    Qualifications = null,
-                    SourceName = record.SourceName,
-                    SourceVersion = record.SourceVersion,
-                    SourceUpdatedOn = record.SourceUpdatedOn,
-                    RequiresLocalReview = record.RequiresLocalReview,
-                    LocalReviewNote = record.LocalReviewNote,
-                    IsActive = true,
-                    CreatedAt = timestamp,
-                    UpdatedAt = timestamp
-                },
-                StringComparer.Ordinal);
-
-            var links = plan.CareerSkills.Select(record => new CareerSkill
-            {
-                Career = careers[record.OccupationCode],
-                Skill = skills[record.ExternalSkillCode],
-                Importance = record.Importance,
-                RequiredLevel = record.RequiredLevel,
-                SourceVersion = record.SourceVersion
-            });
-
-            dbContext.CareerCategories.AddRange(categories.Values);
-            dbContext.Careers.AddRange(careers.Values);
-            dbContext.Skills.AddRange(skills.Values);
-            dbContext.CareerSkills.AddRange(links);
-            dbContext.CareerCatalogSources.AddRange(sources);
-            dbContext.CareerTasks.AddRange(plan.CareerTasks.Select(record => new CareerTask
-            {
-                Career = careers[record.OccupationCode], OnetTaskId = record.OnetTaskId,
-                Statement = record.Statement, TaskType = record.TaskType, Importance = record.Importance,
-                Relevance = record.Relevance, IncumbentsResponding = record.IncumbentsResponding,
-                SourceUpdatedOn = record.SourceUpdatedOn, DomainSource = record.DomainSource,
-                SourceVersion = record.SourceVersion
-            }));
-            AddPreparationEntities(plan, careers.ToDictionary(item => item.Key, item => item.Value.CareerId, StringComparer.Ordinal), careers);
-            await dbContext.SaveChangesAsync(cancellationToken);
-
-            if (transaction is not null)
-            {
-                await transaction.CommitAsync(cancellationToken);
-            }
-
-            return CareerCatalogDatabaseImportOutcome.Imported;
-        }
-        catch
+        var links = plan.CareerSkills.Select(record => new CareerSkill
         {
-            if (transaction is not null)
-            {
-                await transaction.RollbackAsync(cancellationToken);
-            }
-            throw;
-        }
-        finally
+            Career = careers[record.OccupationCode],
+            Skill = skills[record.ExternalSkillCode],
+            Importance = record.Importance,
+            RequiredLevel = record.RequiredLevel,
+            SourceVersion = record.SourceVersion
+        });
+
+        dbContext.CareerCategories.AddRange(categories.Values);
+        dbContext.Careers.AddRange(careers.Values);
+        dbContext.Skills.AddRange(skills.Values);
+        dbContext.CareerSkills.AddRange(links);
+        dbContext.CareerCatalogSources.AddRange(sources);
+        dbContext.CareerTasks.AddRange(plan.CareerTasks.Select(record => new CareerTask
         {
-            if (transaction is not null)
-            {
-                await transaction.DisposeAsync();
-            }
-        }
+            Career = careers[record.OccupationCode], OnetTaskId = record.OnetTaskId,
+            Statement = record.Statement, TaskType = record.TaskType, Importance = record.Importance,
+            Relevance = record.Relevance, IncumbentsResponding = record.IncumbentsResponding,
+            SourceUpdatedOn = record.SourceUpdatedOn, DomainSource = record.DomainSource,
+            SourceVersion = record.SourceVersion
+        }));
+        AddPreparationEntities(plan, careers.ToDictionary(item => item.Key, item => item.Value.CareerId, StringComparer.Ordinal), careers);
+        AddInterests(plan, careers);
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return CareerCatalogDatabaseImportOutcome.Imported;
+    }
+
+    private void AddInterests(CareerCatalogImportPlan plan, IReadOnlyDictionary<string, Career> careers)
+    {
+        dbContext.CareerInterests.AddRange(plan.Interests.Select(item => new CareerInterest
+        {
+            Career = careers[item.OccupationCode],
+            ElementId = item.ElementId,
+            Value = item.Value,
+            SourceVersion = item.SourceVersion
+        }));
     }
 
     private async Task<bool> MatchesExactlyAsync(
@@ -255,32 +275,16 @@ public sealed class CareerCatalogDatabaseImporter(ApplicationDbContext dbContext
     private async Task InsertTasksIntoExistingCatalogueAsync(
         CareerCatalogImportPlan plan, CancellationToken cancellationToken)
     {
-        IDbContextTransaction? transaction = null;
-        if (dbContext.Database.IsRelational()) transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-        try
+        var careerIds = await dbContext.Careers.AsNoTracking()
+            .ToDictionaryAsync(career => career.OccupationCode, career => career.CareerId, StringComparer.Ordinal, cancellationToken);
+        dbContext.CareerTasks.AddRange(plan.CareerTasks.Select(record => new CareerTask
         {
-            var careerIds = await dbContext.Careers.AsNoTracking()
-                .ToDictionaryAsync(career => career.OccupationCode, career => career.CareerId, StringComparer.Ordinal, cancellationToken);
-            dbContext.CareerTasks.AddRange(plan.CareerTasks.Select(record => new CareerTask
-            {
-                CareerId = careerIds[record.OccupationCode], OnetTaskId = record.OnetTaskId,
-                Statement = record.Statement, TaskType = record.TaskType, Importance = record.Importance,
-                Relevance = record.Relevance, IncumbentsResponding = record.IncumbentsResponding,
-                SourceUpdatedOn = record.SourceUpdatedOn, DomainSource = record.DomainSource,
-                SourceVersion = record.SourceVersion
-            }));
-            await dbContext.SaveChangesAsync(cancellationToken);
-            if (transaction is not null) await transaction.CommitAsync(cancellationToken);
-        }
-        catch
-        {
-            if (transaction is not null) await transaction.RollbackAsync(cancellationToken);
-            throw;
-        }
-        finally
-        {
-            if (transaction is not null) await transaction.DisposeAsync();
-        }
+            CareerId = careerIds[record.OccupationCode], OnetTaskId = record.OnetTaskId,
+            Statement = record.Statement, TaskType = record.TaskType, Importance = record.Importance,
+            Relevance = record.Relevance, IncumbentsResponding = record.IncumbentsResponding,
+            SourceUpdatedOn = record.SourceUpdatedOn, DomainSource = record.DomainSource,
+            SourceVersion = record.SourceVersion
+        }));
     }
 
     private async Task<bool> MatchesTasksExactlyAsync(
@@ -296,27 +300,6 @@ public sealed class CareerCatalogDatabaseImporter(ApplicationDbContext dbContext
             entity.IncumbentsResponding == record.IncumbentsResponding &&
             entity.SourceUpdatedOn == record.SourceUpdatedOn && entity.DomainSource == record.DomainSource &&
             entity.SourceVersion == record.SourceVersion);
-    }
-
-    private async Task InsertPreparationIntoExistingCatalogueAsync(
-        CareerCatalogImportPlan plan, CancellationToken cancellationToken)
-    {
-        await using var transaction = dbContext.Database.IsRelational()
-            ? await dbContext.Database.BeginTransactionAsync(cancellationToken)
-            : null;
-        try
-        {
-            var careerIds = await dbContext.Careers.AsNoTracking().ToDictionaryAsync(
-                career => career.OccupationCode, career => career.CareerId, StringComparer.Ordinal, cancellationToken);
-            AddPreparationEntities(plan, careerIds);
-            await dbContext.SaveChangesAsync(cancellationToken);
-            if (transaction is not null) await transaction.CommitAsync(cancellationToken);
-        }
-        catch
-        {
-            if (transaction is not null) await transaction.RollbackAsync(cancellationToken);
-            throw;
-        }
     }
 
     private void AddPreparationEntities(

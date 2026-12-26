@@ -1,7 +1,7 @@
 @model SmartCareer.Web.ViewModels.CareerDetailsViewModel
 @{ ViewData["Title"] = Model.Title; }
 <div class="career-details">
-    <a class="back-link" asp-controller="Careers" asp-action="Index" asp-route-query="@Model.ExplorerQuery" asp-route-category="@Model.ExplorerCategory" asp-route-page="@Model.ExplorerPage" asp-fragment="career-results">← Back to Career Explorer</a>
+    <a class="back-link" asp-controller="Careers" asp-action="Index" asp-route-query="@Model.ExplorerQuery" asp-route-category="@Model.ExplorerCategory" asp-route-interest="@Model.ExplorerInterest" asp-route-page="@Model.ExplorerPage" asp-fragment="career-results">← Back to Career Explorer</a>
     <header class="career-detail-hero career-detail-hero-compact"><span class="career-category">@Model.CategoryName</span><h1>@Model.Title</h1>
         @if (Model.HasDifferentSourceTitle) { <p class="source-title">O*NET source title: <strong>@Model.SourceTitle</strong></p> }</header>
     @if (Model.RequiresLocalReview) { <aside class="career-notice review career-review-notice"><strong>Local verification recommended</strong><p>Some details for this occupation need additional Malaysian context. Check current local professional, education and employment requirements before making decisions.</p></aside> }

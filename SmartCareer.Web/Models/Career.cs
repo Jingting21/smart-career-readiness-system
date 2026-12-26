@@ -23,6 +23,7 @@ public sealed class Career
     public DateTime UpdatedAt { get; set; }
 
     public CareerCategory Category { get; set; } = null!;
+    public ICollection<CareerInterest> Interests { get; set; } = [];
     public ICollection<CareerSkill> CareerSkills { get; set; } = [];
     public ICollection<CareerTask> CareerTasks { get; set; } = [];
     public ICollection<CareerEducationRating> CareerEducationRatings { get; set; } = [];

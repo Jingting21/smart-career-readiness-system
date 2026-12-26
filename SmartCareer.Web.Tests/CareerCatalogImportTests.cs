@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using SmartCareer.Web.Data;
 using SmartCareer.Web.Models;
+using SmartCareer.Web.Services.CareerCatalog;
 using SmartCareer.Web.Services.CareerCatalogImport;
 
 namespace SmartCareer.Web.Tests;
@@ -11,9 +12,84 @@ public sealed class CareerCatalogImportTests
         new OnetCareerCatalogImporter().BuildPlan(GetDatasetPaths()));
 
     [Fact]
+    public void InterestValidationRejectsIncompleteDuplicateAndInvalidProfiles()
+    {
+        var plan = Plan.Value;
+        Assert.True(plan.IsValid, string.Join(Environment.NewLine, plan.Errors));
+        Assert.Equal(1050, plan.Interests.Count);
+        Assert.Equal(175, plan.Interests.Select(item => item.OccupationCode).Distinct().Count());
+        Assert.Equal(new[] { "Realistic", "Investigative", "Artistic", "Social", "Enterprising", "Conventional" },
+            CareerInterest.Areas.Values);
+        var first = plan.Interests[0];
+        var incomplete = plan.Interests.Skip(1).ToList();
+        void Reject(IEnumerable<CareerInterestImportRecord> rows)
+        {
+            var errors = new List<string>();
+            OnetCareerCatalogImporter.ValidateInterests(plan.Careers, rows.ToList(), errors);
+            Assert.NotEmpty(errors);
+        }
+        Reject(incomplete);
+        Reject(plan.Interests.Append(first));
+        Reject(incomplete.Append(first with { OccupationCode = "invalid" }));
+        Reject(incomplete.Append(first with { ElementId = "1.B.1.g" }));
+        Reject(incomplete.Append(first with { Value = 0.99m }));
+        Reject(incomplete.Append(first with { Value = 7.01m }));
+        Reject(incomplete.Append(first with { SourceVersion = "30.0" }));
+    }
+
+    [Fact]
+    public async Task InterestBrowsingPreservesTiesPagingAndExistingCatalogue()
+    {
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        await using var context = new ApplicationDbContext(options);
+        var importer = new CareerCatalogDatabaseImporter(context);
+        await importer.ApplyAsync(Plan.Value);
+        var service = new CareerCatalogQueryService(context);
+        var profiles = Plan.Value.Interests.GroupBy(item => item.OccupationCode).ToList();
+        foreach (var id in CareerInterest.Areas.Keys)
+        {
+            var expected = profiles.Where(group => group.Any(item => item.ElementId == id &&
+                item.Value == group.Max(other => other.Value))).Select(group => group.Key).Order().ToArray();
+            var actual = new List<string>();
+            for (var page = 1; ; page++)
+            {
+                var result = (await service.GetExplorerAsync(null, null, page, interest: id)).ViewModel;
+                Assert.Equal(expected.Length, result.FilteredCount);
+                Assert.Equal(id, result.SelectedInterest);
+                actual.AddRange(result.Careers.Select(item => item.OccupationCode));
+                if (page >= result.TotalPages) break;
+            }
+            Assert.Equal(expected, actual.Order());
+            if (id is "1.B.1.a" or "1.B.1.b") Assert.Contains("29-1131.00", actual);
+            if (id is "1.B.1.e" or "1.B.1.f") Assert.Contains("11-3013.00", actual);
+        }
+        var software = Plan.Value.Careers.Single(c => c.OccupationCode == "15-1252.00");
+        var filtered = await service.GetExplorerAsync(software.Title, software.CategorySlug, 1, interest: "1.B.1.b");
+        Assert.Contains(filtered.ViewModel.Careers, c => c.OccupationCode == software.OccupationCode);
+        var details = await service.GetDetailsAsync(software.OccupationCode, software.Title, software.CategorySlug, 1,
+            interest: "1.B.1.b");
+        Assert.Equal("1.B.1.b", details!.ExplorerInterest);
+        Assert.Equal(175, (await service.GetExplorerAsync(null, null, 1)).ViewModel.FilteredCount);
+        Assert.IsType<Microsoft.AspNetCore.Mvc.NotFoundResult>(
+            await new SmartCareer.Web.Controllers.CareersController(service).Index(null, null, interest: "1.B.1.g"));
+
+        // Simulate a pre-interest catalogue in the isolated test database.
+        context.CareerInterests.RemoveRange(context.CareerInterests);
+        await context.SaveChangesAsync();
+        Assert.Equal(CareerCatalogDatabaseImportOutcome.Imported, await importer.ApplyAsync(Plan.Value));
+        Assert.Equal(1050, await context.CareerInterests.CountAsync());
+        Assert.Equal(CareerCatalogDatabaseImportOutcome.AlreadyCurrent, await importer.ApplyAsync(Plan.Value));
+        context.CareerInterests.Remove(await context.CareerInterests.FirstAsync());
+        await context.SaveChangesAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => importer.ApplyAsync(Plan.Value));
+        Assert.Equal(1049, await context.CareerInterests.CountAsync());
+    }
+
+    [Fact]
     public void SkillReviewExportAndChangeLogAccountForEveryCurrentDescription()
     {
-        var directory = Path.Combine(FindRepositoryRoot(), "assessment-review");
+        var directory = Path.Combine(FindRepositoryRoot(), "SmartCareer.Web.Tests", "Fixtures", "Skills");
         var path = Path.Combine(directory, "skill-assessment-data.csv");
         var changes = File.ReadLines(Path.Combine(directory, "skill-assessment-changes-3.1A-3.md"))
             .Where(line => line.StartsWith("| ") && line.Contains(" · 2."))
@@ -459,7 +535,7 @@ public sealed class CareerCatalogImportTests
     }
 
     private static CareerCatalogDatasetPaths GetDatasetPaths() =>
-        new(Path.Combine(FindRepositoryRoot(), "dataset-research", "onet-31.0"));
+        new(Path.Combine(FindRepositoryRoot(), "data", "onet-31.0"));
 
     private static CareerCatalogImportConfirmation ValidConfirmation() =>
         new("SmartCareerDB", "DESKTOP-N7746K8", "O*NET 31.0");
@@ -469,7 +545,7 @@ public sealed class CareerCatalogImportTests
             "localhost",
             "DESKTOP-N7746K8",
             "SmartCareerDB",
-            ["20261028162141_AddEducationAndPreparationSchema"],
+            [CareerCatalogImportGuard.RequiredMigration],
             [],
             0, 0, 0, 0, 0);
 
