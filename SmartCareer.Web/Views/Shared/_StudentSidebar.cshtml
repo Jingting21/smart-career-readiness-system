@@ -1,8 +1,12 @@
+@inject SmartCareer.Web.Security.InterestPilotGate Pilot
 @{ var action = ViewContext.RouteData.Values["action"]?.ToString(); var isSettings = ViewContext.RouteData.Values["area"]?.ToString() == "Identity" && (ViewContext.ActionDescriptor.DisplayName?.Contains("/Account/Manage/") ?? false); }
 <aside id="app-sidebar" class="app-sidebar" aria-label="Student navigation"><nav>
     <a class="sidebar-link @(action == "Dashboard" ? "active" : "")" asp-controller="Home" asp-action="Dashboard"><span class="nav-icon" aria-hidden="true">⌂</span><span>Dashboard</span></a>
     <a class="sidebar-link @(ViewContext.RouteData.Values["controller"]?.ToString() == "Profile" ? "active" : "")" asp-controller="Profile" asp-action="Index"><span class="nav-icon" aria-hidden="true">○</span><span>My Profile</span></a>
-    <a class="sidebar-link @(ViewContext.RouteData.Values["controller"]?.ToString() == "Assessments" ? "active" : "")" asp-controller="Assessments" asp-action="Index"><span class="nav-icon" aria-hidden="true">◇</span>Student assessment</a>
+    @if (Pilot.Enabled(Context))
+    {
+        <a class="sidebar-link @(ViewContext.RouteData.Values["controller"]?.ToString() is "Assessments" or "Interests" ? "active" : "")" asp-controller="Assessments" asp-action="Index"><span class="nav-icon" aria-hidden="true">◇</span>Student assessment</a>
+    }
     <a class="sidebar-link @(ViewContext.RouteData.Values["controller"]?.ToString() == "Careers" ? "active" : "")" asp-controller="Careers" asp-action="Index" aria-current="@(ViewContext.RouteData.Values["controller"]?.ToString() == "Careers" ? "page" : null)"><span class="nav-icon" aria-hidden="true">⌕</span><span>Career Explorer</span></a>
     <a class="sidebar-link" asp-controller="Home" asp-action="ComingSoon" asp-route-feature="Career Readiness"><span class="nav-icon" aria-hidden="true">✓</span><span>Career Readiness</span><span class="soon-pill">Soon</span></a>
     <a class="sidebar-link" asp-controller="Home" asp-action="ComingSoon" asp-route-feature="My Roadmap"><span class="nav-icon" aria-hidden="true">↗</span><span>My Roadmap</span><span class="soon-pill">Soon</span></a>

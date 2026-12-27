@@ -1,0 +1,43 @@
+@using SmartCareer.Web.Services.CareerMatching
+@model InterestResult
+@{ ViewData["Title"] = "Career exploration"; var attempt = Model.Page.Attempt; }
+<link rel="stylesheet" href="~/css/assessment.css" asp-append-version="true" />
+<section class="dashboard-wrap assessment">
+    <h1>Career exploration</h1>
+    <nav><a asp-action="Index" asp-route-id="@attempt.Id">View answers</a> ·
+        <a asp-action="History">Interest history</a> ·
+        <a asp-controller="Assessments" asp-action="Index">Student assessment</a> ·
+        <a asp-controller="Careers" asp-action="Index">Career Explorer</a></nav>
+    <partial name="_PilotNotice" />
+    <h2>Your interest scores</h2>
+    <p>@attempt.InstrumentVersion · Submitted @attempt.SubmittedAt?.ToString("d MMM yyyy, h:mm tt") UTC</p>
+    <dl>
+        @foreach (var pair in Model.Totals)
+        {
+            <dt>@CareerInterest.Areas[pair.Key]</dt><dd>@pair.Value / 20</dd>
+        }
+    </dl>
+    <p><strong>Highest interest areas</strong> · @string.Join(", ", Model.Highest)</p>
+    <form asp-action="Retake" method="post">
+        <p>SmartCareer guidance for a retake · Choose how much you would enjoy each activity, regardless of your current ability.</p>
+        <input type="hidden" name="id" value="@attempt.Id" />
+        <input type="hidden" name="revision" value="@attempt.Revision" />
+        <button class="btn btn-outline-primary">Retake all three sections</button>
+    </form>
+    <h2>Interest-only baseline · Careers to explore</h2>
+    <p>This baseline uses Career Interests alone. Final multi-factor recommendations are planned for Phase 2E.</p>
+    <p>SmartCareer ranks careers by how closely the pattern of your six interests resembles each occupation’s O*NET® 31.0 profile. These are exploratory suggestions, not official O*NET career returns or a judgment of readiness.</p>
+    <p>Open a career to see General Skills and Work Styles separately. They do not affect the ranking.</p>
+    @if (Model.Message != null) { <p role="status">@Model.Message</p> }
+    <ol>
+        @foreach (var career in Model.Careers)
+        {
+            <li class="mb-3">
+                <a asp-action="Career" asp-route-id="@attempt.Id" asp-route-code="@career.Code"><strong>@career.Title</strong> · Career details</a>
+                @if (career.Shared.Length > 0) { <p>Highest in both profiles · @string.Join(", ", career.Shared)</p> }
+                else { <p>The highest interest areas differ. This career appears in the shortlist based on the full six-area pattern.</p> }
+                @foreach (var difference in career.Differences) { <p>@difference</p> }
+            </li>
+        }
+    </ol>
+</section>

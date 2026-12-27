@@ -1,0 +1,26 @@
+@using SmartCareer.Web.Services
+@model AssessmentJourney
+@{
+    var mode = (string)ViewData["Mode"]!;
+    var restart = mode == "restart";
+    var destination = mode == "logout" ? "Logout" : "Exit";
+    ViewData["Title"] = restart ? "Start new assessment" : destination + " assessment";
+}
+<link rel="stylesheet" href="~/css/assessment.css" asp-append-version="true" />
+<section class="dashboard-wrap assessment journey">
+    <h1>@ViewData["Title"]</h1>
+    <p>@Model.Answered of 63 answers saved.</p>
+    <p>Discarding permanently removes this incomplete assessment, including any confirmed sections. Completed assessments stay in History.</p>
+    <form asp-action="Leave" method="post" class="assessment-actions">
+        <input type="hidden" name="id" value="@Model.Id" />
+        <input type="hidden" name="attemptId" value="@Model.Current!.Attempt.Id" />
+        <input type="hidden" name="revision" value="@Model.Current.Attempt.Revision" />
+        <input type="hidden" name="mode" value="@mode" />
+        @if (!restart)
+        {
+            <button name="choice" value="keep" class="btn btn-primary">Keep Progress &amp; @destination</button>
+        }
+        <button name="choice" value="discard" class="btn btn-outline-danger">@(restart ? "Discard and Start New Assessment" : "Discard Progress & " + destination)</button>
+        <a asp-action="Index" asp-route-id="@Model.Id" class="btn btn-outline-primary">Cancel</a>
+    </form>
+</section>

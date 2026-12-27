@@ -1,0 +1,46 @@
+@using SmartCareer.Web.Services.CareerMatching
+@model SmartCareer.Web.ViewModels.CareerDetailsViewModel
+@{ ViewData["Title"] = Model.Title; var insights = (CareerInsights)ViewData["Insights"]!; }
+<section class="dashboard-wrap assessment">
+    <a asp-action="Results" asp-route-id="@ViewData["InterestAttempt"]">← Back to recommendations</a>
+    <h1>@Model.Title</h1>
+    <h2>Supplementary insights</h2>
+    <p>These separate observations do not affect your interest ranking or measure suitability. Occupational data comes from the O*NET® 31.0 Database.</p>
+    @if (insights.Version != null)
+    {
+        <p>Work Styles and Skills from this assessment · @insights.Version · @insights.Submitted?.ToString("d MMM yyyy")</p>
+    }
+    <h3>General Skills</h3>
+    @if (insights.Skills.Count == 0)
+    {
+        <p>General Skills insights are unavailable. <a asp-controller="Assessments" asp-action="Index">Complete General Skills</a> to see your self-ratings here.</p>
+    }
+    else
+    {
+        <p>Your self-rating describes perceived ability. Occupational importance (IM, 1–5) describes how important the skill is to the work. The scales measure different things.</p>
+        <div class="table-responsive"><table class="table">
+            <thead><tr><th>Skill</th><th>Your response</th><th>Occupational importance</th></tr></thead>
+            <tbody>@foreach (var row in insights.Skills)
+            {
+                <tr><th scope="row">@row.Name</th><td>@row.Student</td><td>@(row.Occupation?.ToString("0.##") ?? "Unavailable")</td></tr>
+            }</tbody>
+        </table></div>
+    }
+    <h3>Work Styles</h3>
+    @if (insights.Styles.Count == 0)
+    {
+        <p>Work Styles insights are unavailable. <a asp-controller="Assessments" asp-action="Index">Complete Work Styles</a> to see your responses here.</p>
+    }
+    else
+    {
+        <p>Your three responses per style describe frequency. Occupational impact (WI, −3 to +3) describes the role of that style in the occupation. These measures are different.</p>
+        @if (insights.Styles.All(row => row.Occupation == null)) { <p>Occupational Work Styles data is unavailable for this career.</p> }
+        <div class="table-responsive"><table class="table">
+            <thead><tr><th>Work style</th><th>Your responses in question order</th><th>Occupational impact</th></tr></thead>
+            <tbody>@foreach (var row in insights.Styles)
+            {
+                <tr><th scope="row">@row.Name</th><td>@row.Student</td><td>@(row.Occupation?.ToString("0.##") ?? "Unavailable")</td></tr>
+            }</tbody>
+        </table></div>
+    }
+</section>

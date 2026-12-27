@@ -1,12 +1,20 @@
 @using Microsoft.AspNetCore.Identity
 @using SmartCareer.Web.Models
+@inject SmartCareer.Web.Security.InterestPilotGate Pilot
 @inject UserManager<ApplicationUser> UserManager
 @{ ViewData["Title"] = "Dashboard"; var student = await UserManager.GetUserAsync(User); var fullName = string.IsNullOrWhiteSpace(student?.FullName) ? null : student.FullName; }
 <div class="dashboard-wrap"><section class="welcome-banner"><div><span class="eyebrow">Your SmartCareer workspace</span><h1>@(fullName is null ? "Welcome back!" : $"Welcome back, {fullName}!")</h1><p>Your career journey is built one step at a time. Let’s explore what you can do next.</p></div><div class="welcome-symbol" aria-hidden="true">↗</div></section>
 <div class="dashboard-heading"><div><h2>Your career journey</h2><p>Explore each area at your own pace. New tools will appear here as they become available.</p></div><span class="honest-status"><i></i> Foundation stage</span></div>
 <div class="dashboard-grid">
     <article class="dashboard-card profile-card"><div class="card-top"><span class="feature-icon">○</span><span class="status-label available">Available</span></div><h3>My Profile</h3><p>Your core student details are safely connected to your account.</p><dl><div><dt>University</dt><dd>@(student?.University ?? "Not provided")</dd></div><div><dt>Course</dt><dd>@(student?.Course ?? "Not provided")</dd></div></dl><a asp-controller="Profile" asp-action="Index">View or edit profile <span>→</span></a></article>
-    <article class="dashboard-card"><h3>Student assessment</h3><p>Complete Work Styles and General Skills while Career Interests is pending.</p><a asp-controller="Assessments" asp-action="Index">Start or resume assessment →</a></article>
+    <article class="dashboard-card"><h3>Student assessment</h3>
+        @if (Pilot.Enabled(Context))
+        {
+            <p>Explore your interests, work habits and general skills in one 63-question assessment.</p>
+        }
+        else { <p>The unified assessment is available only in the local pilot.</p> }
+        @if (Pilot.Enabled(Context)) { <a asp-controller="Assessments" asp-action="Index">Start or resume assessment →</a> }
+    </article>
     <article class="dashboard-card"><div class="card-top"><span class="feature-icon">⌕</span><span class="status-label available">Available</span></div><h3>Career Explorer</h3><p>Browse real career paths by category or search for work that interests you.</p><a asp-controller="Careers" asp-action="Index">Explore careers <span>→</span></a></article>
     <article class="dashboard-card"><div class="card-top"><span class="feature-icon">✓</span><span class="status-label">Coming soon</span></div><h3>Career Readiness</h3><p>Understand your readiness and development areas when this module becomes available.</p><span class="card-state">No score available</span></article>
     <article class="dashboard-card"><div class="card-top"><span class="feature-icon">↗</span><span class="status-label">Coming soon</span></div><h3>My Roadmap</h3><p>Plan practical next steps toward your career goals in a personalised roadmap.</p><span class="card-state">Not created</span></article>

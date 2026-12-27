@@ -1,0 +1,86 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.EntityFrameworkCore;
+using SmartCareer.Web.Models;
+using SmartCareer.Web.Security;
+using SmartCareer.Web.Services;
+using SmartCareer.Web.Services.CareerCatalog;
+using SmartCareer.Web.Services.CareerMatching;
+
+namespace SmartCareer.Web.Controllers;
+
+[Authorize(Roles = AppRoles.Student)]
+[ServiceFilter(typeof(InterestPilotGate))]
+[AutoValidateAntiforgeryToken]
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+public sealed class InterestsController(AssessmentService assessments, IInterestResults results,
+    ICareerCatalogQueryService catalog, UserManager<ApplicationUser> users) : Controller
+{
+    private string owner = null!;
+
+    public override async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
+    {
+        var user = await users.GetUserAsync(User);
+        if (user is not { EmailConfirmed: true })
+        {
+            context.Result = Forbid();
+            return;
+        }
+        if (!ModelState.IsValid)
+        {
+            context.Result = BadRequest();
+            return;
+        }
+        owner = user.Id;
+        var completed = await next();
+        if (completed.Exception is InvalidDataException or DbUpdateException or System.Data.Common.DbException)
+        {
+            completed.ExceptionHandled = true;
+            completed.Result = View("Unavailable");
+        }
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Index(Guid? id)
+    {
+        if (id == null) return RedirectToAction("Index", "Assessments");
+        var page = await assessments.LoadAsync(owner, id, readOnly: true, interest: true);
+        if (page?.Attempt.SubmittedAt == null) return NotFound();
+        return View("~/Views/Assessments/Saved.cshtml", page);
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> History() => View(await assessments.HistoryAsync(owner, interest: true));
+
+    [HttpPost]
+    public async Task<IActionResult> Retake(Guid id, int revision)
+    {
+        var page = await assessments.LoadAsync(owner, id, readOnly: true, interest: true);
+        if (page?.Attempt.SubmittedAt == null || page.Attempt.Revision != revision) return NotFound();
+        var journey = await assessments.JourneyAsync(owner);
+        if (journey.Active) return RedirectToAction("Index", "Assessments");
+        var next = await assessments.StartJourneyAsync(owner);
+        return RedirectToAction("Index", "Assessments", new { id = next });
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Results(Guid id, CancellationToken cancellationToken)
+    {
+        var result = await results.ResultsAsync(owner, id, cancellationToken);
+        return result == null ? NotFound() : View(result);
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Career(Guid id, string code, CancellationToken cancellationToken)
+    {
+        var result = await results.ResultsAsync(owner, id, cancellationToken);
+        if (result == null || !result.Careers.Any(c => c.Code == code)) return NotFound();
+        var detail = await catalog.GetDetailsAsync(code, null, null, 1, cancellationToken);
+        if (detail == null) return NotFound();
+        ViewData["InterestAttempt"] = id;
+        ViewData["Insights"] = await results.InsightsAsync(owner, code, cancellationToken, result.Page.Attempt.JourneyId);
+        return View("~/Views/Careers/Details.cshtml", detail);
+    }
+}

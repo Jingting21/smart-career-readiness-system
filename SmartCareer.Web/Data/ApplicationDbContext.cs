@@ -54,8 +54,14 @@ namespace SmartCareer.Web.Data
 
             modelBuilder.Entity<AssessmentAttempt>(entity =>
             {
+                entity.HasIndex(a => new { a.UserId, a.IsInterest }).IsUnique()
+                    .HasFilter("[JourneyId] IS NULL AND [SubmittedAt] IS NULL AND [SupersededAt] IS NULL");
                 entity.HasIndex(a => a.UserId).IsUnique()
-                    .HasFilter("[SubmittedAt] IS NULL AND [SupersededAt] IS NULL");
+                    .HasFilter("[IsJourneyActive] = 1");
+                entity.HasIndex(a => new { a.JourneyId, a.IsInterest }).IsUnique()
+                    .HasFilter("[JourneyId] IS NOT NULL");
+                entity.ToTable(table => table.HasCheckConstraint("CK_AssessmentAttempts_Journey",
+                    "[IsJourneyActive] = 0 OR ([JourneyId] IS NOT NULL AND [IsInterest] = 1 AND [SupersededAt] IS NULL)"));
                 entity.HasMany(a => a.Answers).WithOne().HasForeignKey(a => a.AttemptId)
                     .OnDelete(DeleteBehavior.Restrict);
                 entity.HasMany(a => a.Scores).WithOne().HasForeignKey(a => a.AttemptId)

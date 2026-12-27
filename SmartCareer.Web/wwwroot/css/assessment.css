@@ -61,7 +61,32 @@
 .assessment-info { margin-top: 1.25rem; border-top: 1px solid #bfd5f5; padding-top: .9rem; }
 .assessment-info summary { color: #1457ae; font-weight: 600; cursor: pointer; margin-bottom: .75rem; }
 .assessment [hidden] { display: none !important; }
+.journey { max-width: 760px; padding: clamp(.8rem, 3vw, 2rem); }
+.journey-header { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: .6rem; }
+.journey .assessment-stages { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.journey .assessment-stages span { display: block; font-size: .85rem; }
+.journey .assessment-stages li { line-height: 1.5; }
+.journey h2 { font-weight: 700; margin: 1.3rem 0 .8rem; }
+.journey .question-dimension { color: #1457ae; margin-bottom: .5rem; font-weight: 600; }
+.journey legend { font-size: clamp(1.25rem, 3vw, 1.6rem); line-height: 1.4; margin-bottom: 1rem; }
+.journey fieldset { min-width: 0; }
+.journey .assessment-option { padding: .9rem 1rem; margin: .65rem 0; min-height: 3rem; }
+.journey .assessment-option input { width: 1.1rem; height: 1.1rem; }
+.journey .assessment-option:has(:checked) { box-shadow: inset 0 0 0 1px #1457ae; }
+.journey .assessment-option strong { min-width: 4rem; }
+.journey .assessment-row { align-items: flex-start; }
+.journey .assessment-row strong { flex: 1 1 12rem; }
+.journey .interest-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .8rem; }
+.journey .interest-totals div { padding: .75rem; background: #e8f2ff; border-radius: .65rem; }
+.journey .interest-totals dd { margin: 0; }
+.journey :focus-visible { outline: 3px solid #1457ae; outline-offset: 3px; }
 @media (max-width: 540px) {
+    .journey .assessment-stages { grid-template-columns: 1fr; }
+    .journey .assessment-stages li { display: flex; justify-content: space-between; gap: .5rem; }
+    .journey .assessment-option { flex-wrap: wrap; padding: .75rem; }
+    .journey .assessment-option strong + span { flex-basis: 100%; }
+    .journey .assessment-row { display: grid; }
+    .journey .assessment-actions .btn { flex-grow: 1; }
     .assessment-stages { gap: .35rem; }
     .assessment-stages li { padding: .4rem .5rem; font-size: .85rem; }
     .assessment-option { gap: .5rem; padding: .6rem; }

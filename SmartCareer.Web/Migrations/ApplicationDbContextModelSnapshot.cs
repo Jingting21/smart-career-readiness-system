@@ -276,6 +276,15 @@ namespace SmartCareer.Web.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(64)");
 
+                    b.Property<bool>("IsInterest")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsJourneyActive")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid?>("JourneyId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<int>("Position")
                         .HasColumnType("int");
 
@@ -302,9 +311,20 @@ namespace SmartCareer.Web.Migrations
 
                     b.HasIndex("UserId")
                         .IsUnique()
-                        .HasFilter("[SubmittedAt] IS NULL AND [SupersededAt] IS NULL");
+                        .HasFilter("[IsJourneyActive] = 1");
 
-                    b.ToTable("AssessmentAttempts");
+                    b.HasIndex("JourneyId", "IsInterest")
+                        .IsUnique()
+                        .HasFilter("[JourneyId] IS NOT NULL");
+
+                    b.HasIndex("UserId", "IsInterest")
+                        .IsUnique()
+                        .HasFilter("[JourneyId] IS NULL AND [SubmittedAt] IS NULL AND [SupersededAt] IS NULL");
+
+                    b.ToTable("AssessmentAttempts", t =>
+                        {
+                            t.HasCheckConstraint("CK_AssessmentAttempts_Journey", "[IsJourneyActive] = 0 OR ([JourneyId] IS NOT NULL AND [IsInterest] = 1 AND [SupersededAt] IS NULL)");
+                        });
                 });
 
             modelBuilder.Entity("SmartCareer.Web.Models.AssessmentInstrument", b =>

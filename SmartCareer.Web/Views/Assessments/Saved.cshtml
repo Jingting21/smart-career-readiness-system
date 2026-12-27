@@ -1,0 +1,19 @@
+@using SmartCareer.Web.Services
+@model AssessmentPage
+@{ ViewData["Title"] = "Saved answers"; }
+<link rel="stylesheet" href="~/css/assessment.css" asp-append-version="true" />
+<section class="dashboard-wrap assessment journey">
+    <h1>Saved answers</h1>
+    <a asp-controller="Assessments" asp-action="Index">Student assessment</a>
+    <p>@Model.Attempt.InstrumentVersion · @Model.Attempt.SubmittedAt?.ToString("d MMM yyyy")</p>
+    @foreach (var item in Model.Items)
+    {
+        var value = Model.Response(item);
+        <div class="assessment-row"><span>@item.Prompt</span>
+            <strong>@(value == null ? "Unavailable" : AssessmentPage.Label(item, value))</strong></div>
+    }
+    @if (Model.Attempt.IsInterest)
+    {
+        <partial name="~/Views/Interests/_PilotNotice.cshtml" />
+    }
+</section>

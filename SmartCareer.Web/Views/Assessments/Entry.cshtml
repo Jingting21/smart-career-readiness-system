@@ -1,0 +1,30 @@
+@using SmartCareer.Web.Services
+@model AssessmentJourney
+@{ ViewData["Title"] = "Student assessment"; }
+<link rel="stylesheet" href="~/css/assessment.css" asp-append-version="true" />
+<section class="dashboard-wrap assessment journey">
+    <h1>Student assessment</h1>
+    <a asp-action="History">Assessment history</a>
+    @if (TempData["AssessmentError"] is string error) { <p role="alert">@error</p> }
+    <p>Career Interests · Work Styles · General Skills</p>
+    <p>Overall progress · @Model.Answered of 63 answered</p>
+    <progress value="@Model.Answered" max="63" aria-label="Overall questions answered"></progress>
+    @if (Model.Active)
+    {
+        <p>Your progress is saved. Resume where you left off or start again from Career Interests.</p>
+        <div class="assessment-actions">
+            <a class="btn btn-primary" asp-action="Index" asp-route-id="@Model.Id">Resume Assessment</a>
+            <a class="btn btn-outline-primary" asp-action="Exit" asp-route-id="@Model.Id" asp-route-mode="restart">Start New Assessment</a>
+        </div>
+    }
+    else
+    {
+        <h2>Section 1 of 3 · Career Interests</h2>
+        <p><strong>SmartCareer guidance</strong> · Choose how much you would enjoy each work activity. Focus on your preferences rather than your current ability.</p>
+        <p>Your choices are saved as you go. Review and confirm each section before moving on.</p>
+        <form asp-action="Start" method="post"><button class="btn btn-primary">Start Assessment</button></form>
+    }
+    <details class="assessment-info"><summary>Source and assessment information</summary>
+        <partial name="~/Views/Interests/_PilotNotice.cshtml" />
+    </details>
+</section>

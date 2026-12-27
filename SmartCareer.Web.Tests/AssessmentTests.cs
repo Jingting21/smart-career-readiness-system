@@ -30,7 +30,7 @@ public class AssessmentTests
         return await new AssessmentService(db, TimeProvider.System).StartAsync("student");
     }
 
-    private static AssessmentItem[] HistoricalItems(AssessmentPage pilot, bool legacyScale = false) =>
+    internal static AssessmentItem[] HistoricalItems(AssessmentPage pilot, bool legacyScale = false) =>
         pilot.Items.Where(i => !i.Skill).Concat(SkillLevels.ByCode.Select(pair =>
             new AssessmentItem("skill:" + pair.Key, "Skills", pair.Key, null, true,
                 legacyScale ? null : pair.Value))).ToArray();
@@ -100,7 +100,6 @@ public class AssessmentTests
     [Fact]
     public async Task FailedSaveRetainsSelectionAndAllowsRetry()
     {
-        var page = await Start();
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddDbContext<ApplicationDbContext>(o => o.UseInMemoryDatabase(databaseName));
@@ -122,43 +121,43 @@ public class AssessmentTests
                 }
             }
         };
-        var id = page.Attempt.Id;
+        var id = await service.StartJourneyAsync(user.Id);
         var other = new ApplicationUser { Id = "other", UserName = "other", EmailConfirmed = true };
         Assert.True((await users.CreateAsync(other)).Succeeded);
         var originalPrincipal = controller.User;
         controller.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.NameIdentifier, other.Id)], "Test"));
         Assert.IsType<NotFoundResult>(await controller.Index(id));
-        Assert.IsType<NotFoundResult>(await controller.Move(id, 0, "next", null, 0));
-        Assert.IsType<NotFoundResult>(await controller.Replace(id, 0, "restart", true));
+        Assert.IsType<NotFoundResult>(await controller.Move(id, 0, "next", "2", 0, id));
+        Assert.IsType<NotFoundResult>(await controller.Leave(id, id, 0, "restart", "discard"));
         var history = Assert.IsType<ViewResult>(await controller.History());
         Assert.Empty(Assert.IsType<List<AssessmentHistoryEntry>>(history.Model));
         controller.HttpContext.User = originalPrincipal;
-        Assert.IsType<RedirectToActionResult>(await controller.Move(id, 0, "next", null, 0));
-        Assert.IsType<BadRequestResult>(await controller.Replace(id, 1, "restart", false));
+        Assert.IsType<RedirectToActionResult>(await controller.Move(id, 0, "next", "2", 0, id));
+        Assert.IsType<BadRequestResult>(await controller.Leave(id, id, 1, "restart", "keep"));
         db.SavingChanges += Fail;
-        var view = Assert.IsType<ViewResult>(await controller.Move(id, 1, "next", "4", 0));
-        var retry = Assert.IsType<AssessmentPage>(view.Model);
+        var view = Assert.IsType<ViewResult>(await controller.Move(id, 1, "next", "4", 0, id));
+        var retry = Assert.IsType<AssessmentJourney>(view.Model).Current!;
         Assert.Equal("4", retry.PendingResponse);
-        Assert.Equal(1, retry.Position);
-        Assert.Empty(retry.Attempt.Answers);
+        Assert.Equal(2, retry.Position);
+        Assert.Single(retry.Attempt.Answers);
         db.SavingChanges -= Fail;
         db.ChangeTracker.Clear();
-        Assert.IsType<RedirectToActionResult>(await controller.Move(id, 1, "next", "4", 0));
-        Assert.Equal(2, (await service.LoadAsync(user.Id))!.Position);
-        Assert.Single(await db.Set<AssessmentAnswer>().ToListAsync());
+        Assert.IsType<RedirectToActionResult>(await controller.Move(id, 1, "next", "4", 0, id));
+        Assert.Equal(3, (await service.LoadAsync(user.Id, interest: true))!.Position);
+        Assert.Equal(2, await db.Set<AssessmentAnswer>().CountAsync());
         controller.Request.Headers["X-Assessment-Save"] = "1";
         db.SavingChanges += Fail;
-        var failure = Assert.IsType<StatusCodeResult>(await controller.Move(id, 2, "next", "2", 0));
+        var failure = Assert.IsType<StatusCodeResult>(await controller.Move(id, 2, "next", "2", 0, id));
         Assert.Equal(503, failure.StatusCode);
         db.SavingChanges -= Fail;
         db.ChangeTracker.Clear();
-        Assert.Equal(2, (await service.LoadAsync(user.Id))!.Position);
-        Assert.IsType<JsonResult>(await controller.Move(id, 2, "next", "2", 0));
-        Assert.IsType<ConflictResult>(await controller.Move(id, 2, "next", "2", 0));
+        Assert.Equal(3, (await service.LoadAsync(user.Id, interest: true))!.Position);
+        Assert.IsType<JsonResult>(await controller.Move(id, 2, "next", "2", 0, id));
+        Assert.IsType<ConflictResult>(await controller.Move(id, 2, "next", "2", 0, id));
         db.ChangeTracker.Clear();
-        Assert.Equal(3, (await service.LoadAsync(user.Id))!.Position);
-        Assert.Equal(2, await db.Set<AssessmentAnswer>().CountAsync());
+        Assert.Equal(4, (await service.LoadAsync(user.Id, interest: true))!.Position);
+        Assert.Equal(3, await db.Set<AssessmentAnswer>().CountAsync());
         static void Fail(object? sender, SavingChangesEventArgs args) => throw new DbUpdateException("Simulated write failure");
     }
 
@@ -182,11 +181,12 @@ public class AssessmentTests
         Assert.Equal(id, resumed.Attempt.Id);
         Assert.Equal(1, resumed.Position);
         Assert.Equal("4", resumed.Response(resumed.Current!));
-        Assert.True(await service.MoveAsync("student", id, 4, "review", "2"));
+        Assert.False(await service.MoveAsync("student", id, 4, "review", "2"));
+        Assert.True(await service.MoveAsync("student", id, 4, "save", "2"));
         Assert.Equal("2", resumed.Response(resumed.Items[0]));
         Assert.Single(resumed.Attempt.Answers);
         Assert.False(await service.MoveAsync("student", id, 5, "submit", null));
-        Assert.True(await service.MoveAsync("student", id, 5, "edit", null, 2));
+        Assert.False(await service.MoveAsync("student", id, 5, "edit", null, 2));
     }
 
     [Fact]
@@ -424,11 +424,22 @@ public class AssessmentTests
         Assert.False(await service.MoveAsync("older", draft.Id, 2, "next", "No Opportunity"));
         var replacement = await service.ReplaceAsync("older", draft.Id, 2, false);
         Assert.True(replacement!.IsPilot);
+        Assert.Equal("3.1B-GS-v2", replacement.Attempt.InstrumentVersion);
+        Assert.Equal(18, replacement.StyleCount);
+        Assert.Equal(15, replacement.SkillCount);
+        Assert.Empty(replacement.Attempt.Answers);
+        Assert.All(replacement.Items.Skip(18), skill =>
+        {
+            Assert.Equal(new[] { "1", "2", "3", "4", "5", "Not Sure", "No Opportunity" }, AssessmentPage.Options(skill));
+            Assert.All(skill.Scale!.Options.Take(5), option => Assert.NotEmpty(option.Guidance));
+        });
         db.ChangeTracker.Clear();
         var historical = await service.LoadAsync("older", draft.Id);
         Assert.True(historical!.ReadOnly);
         Assert.Null(historical.Current);
         Assert.Equal("7", historical.Response(historical.Items[19]));
+        Assert.Equal(draft.Instrument.Definition, historical.Attempt.Instrument.Definition);
+        Assert.Equal(9, AssessmentPage.Options(historical.Items[19]).Length);
         Assert.Equal(2, (await service.HistoryAsync("older")).Count);
         Assert.Null(await service.LoadAsync("student", draft.Id));
     }

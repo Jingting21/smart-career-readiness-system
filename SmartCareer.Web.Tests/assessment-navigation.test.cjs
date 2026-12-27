@@ -32,7 +32,8 @@ function setup(fetch) {
     vm.runInNewContext(source, {
         document: { querySelector: element }, window, FormData, fetch, AbortController, setTimeout, clearTimeout
     });
-    return { choices: element('fieldset'), radio, visits, retry: element('[data-retry]'), reload: element('[data-reload]') };
+    return { choices: element('fieldset'), radio, visits, retry: element('[data-retry]'), reload: element('[data-reload]'),
+        form, status: element('[data-save-status]'), next: element('[data-continue]') };
 }
 
 test('rapid clicks create one protected request and wait for a matching receipt', async () => {
@@ -77,4 +78,30 @@ test('stale revision and mismatched receipts never advance', async () => {
         assert.equal(ui.visits.length, 0);
         assert.equal(ui.reload.hidden, false);
     }
+});
+
+test('keyboard changes wait for persistence and block navigation during the save', async () => {
+    let confirm;
+    const ui = setup(() => new Promise(resolve => { confirm = resolve; }));
+    ui.choices.change({ target: ui.radio });
+    assert.match(ui.status.textContent, /Saving/);
+    let blocked = false;
+    ui.form.submit({ submitter: {}, preventDefault: () => { blocked = true; } });
+    assert.equal(blocked, true);
+    assert.equal(ui.visits.length, 0);
+    confirm({ ok: true, json: async () => ({ saved: true, revision: 2 }) });
+    await flush();
+    assert.equal(ui.status.textContent, 'Saved');
+    assert.equal(ui.visits.length, 1);
+});
+
+test('a rejected request keeps the checked answer and exposes a retry', async () => {
+    const ui = setup(async () => { throw new Error('Connection lost'); });
+    ui.choices.change({ target: ui.radio });
+    await flush();
+    assert.equal(ui.choices.inert, false);
+    assert.equal(ui.radio.checked, true);
+    assert.equal(ui.retry.hidden, false);
+    assert.equal(ui.visits.length, 0);
+    assert.match(ui.status.textContent, /could not confirm/);
 });

@@ -16,6 +16,10 @@ public sealed class AssessmentAttempt
     public string UserId { get; set; } = "";
     public ApplicationUser User { get; set; } = null!;
     public string InstrumentVersion { get; set; } = "";
+    public bool IsInterest { get; set; }
+    // Only the interest attempt owns the active slot. Historical attempts are unlinked.
+    public Guid? JourneyId { get; set; }
+    public bool IsJourneyActive { get; set; }
     public AssessmentInstrument Instrument { get; set; } = null!;
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
