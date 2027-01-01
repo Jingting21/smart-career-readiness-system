@@ -4,9 +4,16 @@ using SmartCareer.Web.Models;
 
 namespace SmartCareer.Web.Services.CareerMatching;
 
-public sealed record InterestSuggestion(string Code, string Title, string[] Shared, string[] Differences);
+public enum InterestBand { BelowThreshold, Okay, Good, Best }
+
+public sealed record InterestSuggestion(string Code, string Title, InterestBand Band, string[] Shared, string[] Differences,
+    double Correlation);
 public sealed record InterestResult(AssessmentPage Page, IReadOnlyDictionary<string, int> Totals,
-    string[] Highest, IReadOnlyList<InterestSuggestion> Careers, string? Message);
+    string[] Highest, IReadOnlyList<InterestSuggestion> Baseline, string? Message)
+{
+    public IReadOnlyList<InterestSuggestion> Careers { get; } =
+        Baseline.Where(c => c.Band != InterestBand.BelowThreshold).ToArray();
+}
 public sealed record SupplementaryRow(string Name, string Student, decimal? Occupation);
 public sealed record CareerInsights(string? Version, DateTimeOffset? Submitted,
     IReadOnlyList<SupplementaryRow> Skills, IReadOnlyList<SupplementaryRow> Styles);
@@ -14,11 +21,12 @@ public sealed record CareerInsights(string? Version, DateTimeOffset? Submitted,
 public interface IInterestResults
 {
     Task<InterestResult?> ResultsAsync(string owner, Guid id, CancellationToken cancellationToken);
+    Task<IntegratedResult?> RecommendationsAsync(string owner, Guid id, CancellationToken cancellationToken);
     Task<CareerInsights> InsightsAsync(string owner, string code, CancellationToken cancellationToken, Guid? journeyId = null);
 }
 
 internal sealed class InterestResults(AssessmentService assessments, RiasecMatchingService matcher,
-    ApplicationDbContext db, WorkStyleCatalog styles, ILogger<InterestResults> logger) : IInterestResults
+    ApplicationDbContext db, WorkStyleCatalog styles, CareerEvidenceCatalog evidence, ILogger<InterestResults> logger) : IInterestResults
 {
     public async Task<InterestResult?> ResultsAsync(string owner, Guid id, CancellationToken cancellationToken)
     {
@@ -36,11 +44,12 @@ internal sealed class InterestResults(AssessmentService assessments, RiasecMatch
         try
         {
             var matches = await matcher.MatchAsync(profile, cancellationToken);
-            var suggestions = Shortlist(matches).Select(match => new InterestSuggestion(
-                match.OccupationCode, match.Title, match.Explanation.SharedHighestAreas.Select(area => area.ToString()).ToArray(),
+            var suggestions = matches.Select(match => new InterestSuggestion(
+                match.OccupationCode, match.Title, Classify(match.Correlation),
+                match.Explanation.SharedHighestAreas.Select(area => area.ToString()).ToArray(),
                 match.Explanation.LargestDifferences.Select(item => item.RelativeDifference > 0
                     ? $"{item.Area} stands out more in your interests."
-                    : $"{item.Area} stands out more in this occupation.").ToArray())).ToArray();
+                    : $"{item.Area} stands out more in this occupation.").ToArray(), match.Correlation)).ToArray();
             return new(page, totals, highest, suggestions, suggestions.Length == 0 ? "No active careers are available." : null);
         }
         catch (Exception ex) when (ex is InvalidDataException or System.Data.Common.DbException or InvalidOperationException)
@@ -50,8 +59,37 @@ internal sealed class InterestResults(AssessmentService assessments, RiasecMatch
         }
     }
 
-    internal static IEnumerable<RiasecMatch> Shortlist(IReadOnlyList<RiasecMatch> matches) =>
-        matches.Count <= 10 ? matches : matches.TakeWhile(match => match.Correlation >= matches[9].Correlation);
+    // O*NET Career Returns (October 2025), Table 2. Compare unrounded Pearson values.
+    internal static InterestBand Classify(double correlation) => correlation switch
+    {
+        >= 0.729 => InterestBand.Best,
+        >= 0.608 => InterestBand.Good,
+        >= PilotPolicy.InterestThreshold => InterestBand.Okay,
+        _ => InterestBand.BelowThreshold
+    };
+
+    public async Task<IntegratedResult?> RecommendationsAsync(string owner, Guid id, CancellationToken cancellationToken)
+    {
+        var submission = await assessments.LatestSubmissionAsync(owner);
+        if (submission == null || submission.InterestId != id) return null;
+        var interest = await ResultsAsync(owner, id, cancellationToken);
+        if (interest == null) return null;
+        var student = new SupplementaryProfiles(submission);
+        if (interest.Careers.Count == 0) return new(interest, student.NumericSkills, [], null);
+
+        var codes = interest.Careers.Select(c => c.Code).ToArray();
+        var rows = await db.CareerSkills.AsNoTracking()
+            .Where(link => codes.Contains(link.Career.OccupationCode) && link.Career.IsActive &&
+                link.Career.Category.IsActive && link.Skill.IsActive)
+            .Select(link => new OccupationalImportance(link.Career.OccupationCode, link.Skill.ExternalSkillCode,
+                link.Importance, link.SourceVersion)).ToListAsync(cancellationToken);
+        var byCareer = rows.ToLookup(row => row.Code);
+        var candidates = interest.Careers.Select(c => student.Compare(c, byCareer[c.Code], styles)).ToArray();
+        var ranked = IntegratedRanking.Insert(candidates);
+        var explanations = await new RecommendationExplanations(db, evidence, styles)
+            .BuildAsync(interest, submission, byCareer, cancellationToken);
+        return new(interest, student.NumericSkills, ranked, student.Fallback) { Explanations = explanations };
+    }
 
     public async Task<CareerInsights> InsightsAsync(string owner, string code, CancellationToken cancellationToken, Guid? journeyId = null)
     {

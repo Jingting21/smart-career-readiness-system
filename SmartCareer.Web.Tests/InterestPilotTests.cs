@@ -173,7 +173,8 @@ public sealed class InterestPilotTests
     }
 
     private static InterestResults Results(AssessmentService service, ApplicationDbContext db, WorkStyleCatalog styles) =>
-        new(service, new RiasecMatchingService(db), db, styles, NullLogger<InterestResults>.Instance);
+        new(service, new RiasecMatchingService(db), db, styles, new CareerEvidenceCatalog(Builder().Environment),
+            NullLogger<InterestResults>.Instance);
 
     private static WebApplicationBuilder Builder(string environment = "Development") =>
         WebApplication.CreateBuilder(new WebApplicationOptions
@@ -249,12 +250,34 @@ public sealed class InterestPilotTests
         Assert.Contains("same score", result.Message);
     }
 
-    [Fact]
-    public void BoundaryTiesAreRetainedWithoutRounding()
+    [Theory]
+    [InlineData(0.426, InterestBand.BelowThreshold, InterestBand.Okay)]
+    [InlineData(0.608, InterestBand.Okay, InterestBand.Good)]
+    [InlineData(0.729, InterestBand.Good, InterestBand.Best)]
+    public void BandsUseInclusiveUnroundedBoundaries(double boundary, InterestBand below, InterestBand at)
     {
-        var rows = Enumerable.Range(0, 13).Select(i => new RiasecMatch(i.ToString(), "Test",
-            i < 9 ? 0.9 : i < 12 ? 0.5 : Math.BitDecrement(0.5), new([], []))).ToArray();
-        Assert.Equal(12, InterestResults.Shortlist(rows).Count());
+        Assert.Equal(below, InterestResults.Classify(Math.BitDecrement(boundary)));
+        Assert.Equal(at, InterestResults.Classify(boundary));
+        Assert.Equal(at, InterestResults.Classify(Math.BitIncrement(boundary)));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    [InlineData(13)]
+    public async Task CandidateCountPreservesAllTiesAndFullBaseline(int count)
+    {
+        await using var db = Database();
+        var service = new AssessmentService(db, TimeProvider.System);
+        var id = await Submit(service, "owner", _ => "2");
+        var page = await service.LoadAsync("owner", id, interest: true);
+        var rows = Enumerable.Repeat(0.426, count).Concat([0d, -1d])
+            .Select((r, i) => new InterestSuggestion(i.ToString(), "Test", InterestResults.Classify(r), [], [], r))
+            .ToArray();
+        var result = new InterestResult(page!, new Dictionary<string, int>(), [], rows, null);
+        Assert.Equal(rows, result.Baseline);
+        Assert.Equal(rows.Take(count), result.Careers);
+        Assert.All(rows.Skip(count), row => Assert.Equal(InterestBand.BelowThreshold, row.Band));
     }
 
     [Fact]
@@ -275,7 +298,9 @@ public sealed class InterestPilotTests
         var input = RiasecProfile.FromScores(Ids.Select((key, i) => (key, (double)(i % 5 * 5))));
         var full = await new RiasecMatchingService(db).MatchAsync(input);
         Assert.Equal(175, full.Count);
-        Assert.Equal(full.TakeWhile(m => m.Correlation >= full[9].Correlation).Select(m => m.OccupationCode),
+        Assert.Equal(full.Select(m => m.OccupationCode), ranked.Baseline.Select(m => m.Code));
+        Assert.True(ranked.Careers.Count > 10);
+        Assert.Equal(full.Where(m => m.Correlation >= 0.426).Select(m => m.OccupationCode),
             ranked.Careers.Select(m => m.Code));
         Assert.Empty((await results.InsightsAsync("owner", "15-1252.00", default, id)).Skills);
         var supplement = (await service.JourneyAsync("owner", id)).Supplement!;
@@ -359,6 +384,7 @@ public sealed class InterestPilotTests
         builder.Services.AddScoped<RiasecMatchingService>();
         builder.Services.AddScoped<ICareerCatalogQueryService, CareerCatalogQueryService>();
         builder.Services.AddSingleton<WorkStyleCatalog>();
+        builder.Services.AddSingleton<CareerEvidenceCatalog>();
         await using var app = builder.Build();
         await using var scope = app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -450,9 +476,21 @@ public sealed class InterestPilotTests
             Assert.Contains("Section 2 of 3", stylesIntro);
             Assert.Contains("30 of 63 answered", stylesIntro);
             var resultsAddress = new Uri($"/Interests/Results/{id}", UriKind.Relative);
+            var recommendations = $"/Interests/Recommendations/{id}";
+            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(recommendations)).StatusCode);
             var resultHtml = await client.GetStringAsync(resultsAddress);
             Assert.Contains("20 / 20", resultHtml);
             Assert.Contains("Careers to explore", resultHtml);
+            Assert.Contains("of 175 careers qualify", resultHtml);
+            Assert.Contains("Page 1 of", resultHtml);
+            var baselineHtml = await client.GetStringAsync($"{resultsAddress}?baseline=true&pageNumber=15");
+            Assert.Contains("Page 15 of 15", baselineHtml);
+            Assert.Contains("Below Candidate Threshold", baselineHtml);
+            var baselineDetail = WebUtility.HtmlDecode(Regex.Match(baselineHtml, "href=\"([^\"]*Interests/Career/[^\"]+)\"").Groups[1].Value);
+            Assert.Contains("Career Overview", await client.GetStringAsync(baselineDetail));
+            Assert.Contains("baseline=true", baselineDetail, StringComparison.OrdinalIgnoreCase);
+            var candidateDetail = baselineDetail.Replace("baseline=true", "baseline=false", StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(candidateDetail)).StatusCode);
             var careerAddress = WebUtility.HtmlDecode(Regex.Match(resultHtml, "href=\"([^\"]*Interests/Career/[^\"]+)\"").Groups[1].Value);
             Assert.NotEmpty(careerAddress);
             var detailResponse = await client.GetAsync(careerAddress);
@@ -502,7 +540,7 @@ public sealed class InterestPilotTests
                 Assert.DoesNotContain("Level 0", skill);
                 Assert.DoesNotContain("Level 7", skill);
                 Assert.Equal(HttpStatusCode.OK, (await Move("next", n + 23,
-                    n == 0 ? "No Opportunity" : n == 1 ? "Not Sure" : "3", true, controller: "Assessments")).StatusCode);
+                    n == 0 ? "No Opportunity" : n == 1 ? "Not Sure" : (n % 5 + 1).ToString(), true, controller: "Assessments")).StatusCode);
             }
             var finalReview = await client.GetStringAsync(address);
             Assert.Contains("63 of 63 answered", finalReview);
@@ -513,6 +551,22 @@ public sealed class InterestPilotTests
             var completed = await client.GetStringAsync(address);
             Assert.Contains("Assessment Complete", completed);
             Assert.Contains("Final Career Recommendation", completed);
+            Assert.Contains(recommendations, completed);
+            var integrated = await client.GetStringAsync(recommendations);
+            Assert.Contains("Final rank 1", integrated);
+            Assert.Contains("How this recommendation was calculated", integrated);
+            Assert.Contains("Skills in practice", integrated);
+            Assert.Contains("Work habits to explore", integrated);
+            Assert.Contains("Core task", integrated);
+            Assert.True(integrated.IndexOf("How this recommendation was calculated", StringComparison.Ordinal) <
+                integrated.IndexOf("Pearson", StringComparison.Ordinal));
+            Assert.Contains("Interest rank", integrated);
+            Assert.Contains("General Skills alignment", integrated);
+            Assert.Contains("Work Styles alignment", integrated);
+            Assert.Contains("13 of 15 numeric skill ratings", integrated);
+            Assert.Contains("Final rank 13", await client.GetStringAsync(recommendations + "?pageNumber=2"));
+            var integratedDetail = WebUtility.HtmlDecode(Regex.Match(integrated, "href=\"([^\"]*Interests/Career/[^\"]+)\"").Groups[1].Value);
+            Assert.Contains("Back to recommendations", await client.GetStringAsync(integratedDetail));
             Assert.Contains("interest-only baseline", completed);
             Assert.Contains("20 / 20", completed);
             var handoff = await assessments.LatestSubmissionAsync("owner");
@@ -546,6 +600,21 @@ public sealed class InterestPilotTests
             Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(address)).StatusCode);
             Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(resultsAddress)).StatusCode);
             Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(careerAddress)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(recommendations)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(integratedDetail)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(baselineDetail)).StatusCode);
+            var corrupt = await db.Set<AssessmentScore>().FirstAsync(s => s.AttemptId == id);
+            corrupt.Value = 99;
+            await db.SaveChangesAsync();
+            client.DefaultRequestHeaders.Remove("Test-Owner");
+            client.DefaultRequestHeaders.Add("Test-Owner", "owner");
+            Assert.Contains("could not verify", await client.GetStringAsync(resultsAddress));
+            Assert.Contains("could not verify", await client.GetStringAsync(careerAddress));
+            Assert.Contains("could not verify", await client.GetStringAsync(recommendations));
+            corrupt.Value = handoff.InterestTotals[corrupt.Dimension];
+            await db.SaveChangesAsync();
+            client.DefaultRequestHeaders.Remove("Test-Owner");
+            client.DefaultRequestHeaders.Add("Test-Owner", "other");
             var otherInterest = await Submit(assessments, "other", _ => "2");
             var current = (await assessments.LoadAsync("owner", handoff.SupplementId))!;
             var oldItems = AssessmentTests.HistoricalItems(current);

@@ -2,7 +2,16 @@
 @model SmartCareer.Web.ViewModels.CareerDetailsViewModel
 @{ ViewData["Title"] = Model.Title; var insights = (CareerInsights)ViewData["Insights"]!; }
 <section class="dashboard-wrap assessment">
-    <a asp-action="Results" asp-route-id="@ViewData["InterestAttempt"]">← Back to recommendations</a>
+    @if (ViewData["Integrated"] is true)
+    {
+        <a asp-action="Recommendations" asp-route-id="@ViewData["InterestAttempt"]"
+           asp-route-pageNumber="@ViewData["PageNumber"]">← Back to recommendations</a>
+    }
+    else
+    {
+        <a asp-action="Results" asp-route-id="@ViewData["InterestAttempt"]"
+           asp-route-baseline="@ViewData["Baseline"]" asp-route-pageNumber="@ViewData["PageNumber"]">← Back to interest results</a>
+    }
     <h1>@Model.Title</h1>
     <h2>Supplementary insights</h2>
     <p>These separate observations do not affect your interest ranking or measure suitability. Occupational data comes from the O*NET® 31.0 Database.</p>

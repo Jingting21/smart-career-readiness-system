@@ -61,6 +61,7 @@ builder.Services.AddScoped<AssessmentService>();
 builder.Services.AddScoped<InterestPilotGate>();
 builder.Services.AddScoped<IInterestResults, InterestResults>();
 builder.Services.AddSingleton<WorkStyleCatalog>();
+builder.Services.AddSingleton<CareerEvidenceCatalog>();
 builder.Services.AddSingleton<AutocompleteCatalogService>();
 builder.Services.AddScoped<StudentDetailsValidator>();
 builder.Services.AddScoped<StudentPasswordRecoveryService>();

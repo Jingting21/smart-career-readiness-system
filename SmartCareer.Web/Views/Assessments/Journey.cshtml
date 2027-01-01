@@ -54,8 +54,9 @@
             }
         </dl>
         <p>Your scores describe interests. Work Styles and General Skills are recorded separately.</p>
-        <button type="button" class="btn btn-primary" disabled>Final Career Recommendation · coming in Phase 2E</button>
-        <p>Phase 2E will introduce multi-factor recommendations. You can explore the interest-only baseline now.</p>
+        <a class="btn btn-primary" asp-controller="Interests" asp-action="Recommendations"
+           asp-route-id="@Model.Interest!.Attempt.Id">Final Career Recommendation · experimental pilot</a>
+        <p>Compare the three-factor ranking with the interest-only baseline.</p>
         <a asp-controller="Interests" asp-action="Results" asp-route-id="@Model.Interest!.Attempt.Id">View interest-only baseline</a>
         <p><a asp-controller="Assessments" asp-action="Saved" asp-route-id="@Model.Supplement!.Attempt.Id">View Work Styles and General Skills answers</a></p>
         <a asp-action="Index" asp-route-id="">Start or resume an assessment</a>

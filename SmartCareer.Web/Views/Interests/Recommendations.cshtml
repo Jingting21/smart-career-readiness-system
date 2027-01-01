@@ -1,0 +1,135 @@
+@using SmartCareer.Web.Services.CareerMatching
+@model IntegratedResult
+@{
+    ViewData["Title"] = "Career recommendations";
+    var id = Model.Interest.Page.Attempt.Id;
+    const int pageSize = 12;
+    var pages = Math.Max(1, (Model.Careers.Count + pageSize - 1) / pageSize);
+    var current = Math.Clamp(ViewData["PageNumber"] is int number ? number : 1, 1, pages);
+    var offset = (current - 1) * pageSize;
+}
+<link rel="stylesheet" href="~/css/assessment.css" asp-append-version="true" />
+<section class="dashboard-wrap assessment">
+    <h1>Career recommendations · experimental pilot</h1>
+    <nav>
+        <a asp-controller="Assessments" asp-action="Index" asp-route-id="@id">Assessment summary</a> ·
+        <a asp-action="Results" asp-route-id="@id">Interest-only candidates</a> ·
+        <a asp-action="Results" asp-route-id="@id" asp-route-baseline="true">Full interest-only baseline</a> ·
+        <a asp-controller="Careers" asp-action="Index">Career Explorer</a>
+    </nav>
+    <partial name="_PilotNotice" />
+    <p>Explore what each career involves and where your answers point to a possible connection or a difference. Your self-ratings describe your experience, not verified proficiency or readiness.</p>
+    @if (Model.Interest.Message != null)
+    {
+        <p role="status">@Model.Interest.Message</p>
+    }
+    else if (Model.Careers.Count == 0)
+    {
+        <p role="status">No careers reached the interest threshold. Explore the full baseline or browse Career Explorer.</p>
+    }
+    else
+    {
+        <p><strong>@Model.Careers.Count careers to explore</strong></p>
+        @if (Model.Fallback != null)
+        {
+            <p role="status">@Model.Fallback</p>
+        }
+        <ol start="@(offset + 1)">
+            @foreach (var row in Model.Careers.Skip(offset).Take(pageSize))
+            {
+                var career = row.Career;
+                var evidence = Model.Explanations[career.Code];
+                <li class="mb-3">
+                    <strong>Final rank @(++offset)</strong>
+                    <h3><a asp-action="Career" asp-route-id="@id" asp-route-code="@career.Code"
+                           asp-route-integrated="true" asp-route-pageNumber="@current">@career.Title</a></h3>
+                    <p>@evidence.Interest</p>
+                    @foreach (var activity in evidence.Activities)
+                    {
+                        var heading = activity.Preference switch
+                        {
+                            "Dislike" or "Strongly Dislike" => "A possible conflict",
+                            "Like" or "Strongly Like" => "An activity you liked",
+                            _ => "An activity you were unsure about"
+                        };
+                        <p><strong>@heading</strong> · You chose “@activity.Preference” for “@activity.Activity”.
+                            @(activity.Relation == "Direct" ? "In this career, you may" : "A related part of this work is to")
+                            @activity.Work.</p>
+                    }
+                    @if (evidence.EvidenceNotice != null) { <p>@evidence.EvidenceNotice</p> }
+                    @if (evidence.Work != null)
+                    {
+                        <p><strong>Skills in practice</strong> · A typical task is to @evidence.Work.
+                            @if (evidence.SkillAnswer is "Not Sure" or "No Opportunity")
+                            {
+                                <span>You selected “@evidence.SkillAnswer” for @evidence.Skill. You can explore how this skill is used in the task.</span>
+                            }
+                            else if (evidence.Skill != null)
+                            {
+                                <span>@evidence.Skill could help with this task. Your response was “@evidence.SkillAnswer”.</span>
+                            }
+                            else { <span>Skill evidence for this task is unavailable.</span> }
+                        </p>
+                    }
+                    @if (evidence.Habits.Count > 0)
+                    {
+                        <p><strong>Work habits to explore</strong> · These are among the most influential work styles in this occupation.</p>
+                        @foreach (var habit in evidence.Habits)
+                        {
+                            <p>@habit.Name · You chose “@habit.Frequency” for “@habit.Statement”</p>
+                        }
+                    }
+                    else { <p>Work habit evidence is unavailable for this career.</p> }
+                    @if (row.InterestRank > offset)
+                    {
+                        <p>Both your skill and work habit patterns helped this career move up from its interest-only position.</p>
+                    }
+                    <details class="assessment-info">
+                        <summary>How this recommendation was calculated</summary>
+                        <p>Interest rank @row.InterestRank · RIASEC Interest Match · @career.Band Fit · Pearson @career.Correlation.ToString("F4")</p>
+                        <p>General Skills alignment · Spearman @(row.Skills?.ToString("F4") ?? "Unavailable") ·
+                            Work Styles alignment · Spearman @(row.Styles?.ToString("F4") ?? "Unavailable")</p>
+                        <p>@Model.NumericSkills of 15 numeric skill ratings. Interest threshold @PilotPolicy.InterestThreshold.ToString("F3").
+                            A promotion requires an interest difference within @PilotPolicy.InterestMargin.ToString("F3") and stronger, nonnegative correlations on both other factors. Calculations use full precision.</p>
+                        @foreach (var difference in career.Differences) { <p>@difference</p> }
+                        @if (row.Unavailable != null && Model.Fallback == null)
+                        {
+                            <p>@row.Unavailable This career keeps its interest position.</p>
+                        }
+                        @foreach (var move in row.Promotions)
+                        {
+                            <p>Moved ahead of @move.Title · Interest difference @move.InterestDifference.ToString("F4")</p>
+                        }
+                        @if (row.Unavailable == null && row.StopReason != null) { <p>@row.StopReason</p> }
+                        <h4>Occupational evidence · O*NET® 31.0 · @career.Code</h4>
+                        @if (evidence.Description != null) { <p>@evidence.Description</p> }
+                        @foreach (var task in evidence.Tasks) { <p>Core task @task.Key · @task.Value</p> }
+                        @foreach (var link in evidence.Activities)
+                        {
+                            <p>@link.Relation activity link · Task @link.TaskId @(link.UsesDescription ? "and occupation description" : "")</p>
+                        }
+                        @if (evidence.Skill != null) { <p>@evidence.Skill · Importance @evidence.Importance / 5</p> }
+                        @foreach (var habit in evidence.Habits.DistinctBy(h => h.Name))
+                        {
+                            <p>@habit.Name · Impact @habit.Impact</p>
+                        }
+                    </details>
+                </li>
+            }
+        </ol>
+        @if (pages > 1)
+        {
+            <nav aria-label="Recommendation pages">
+                @if (current > 1)
+                {
+                    <a asp-action="Recommendations" asp-route-id="@id" asp-route-pageNumber="@(current - 1)">Previous</a>
+                }
+                <span>Page @current of @pages</span>
+                @if (current < pages)
+                {
+                    <a asp-action="Recommendations" asp-route-id="@id" asp-route-pageNumber="@(current + 1)">Next</a>
+                }
+            </nav>
+        }
+    }
+</section>

@@ -1,6 +1,15 @@
 @using SmartCareer.Web.Services.CareerMatching
 @model InterestResult
-@{ ViewData["Title"] = "Career exploration"; var attempt = Model.Page.Attempt; }
+@{
+    ViewData["Title"] = "Career exploration";
+    var attempt = Model.Page.Attempt;
+    var baseline = ViewData["Baseline"] is true;
+    var careers = baseline ? Model.Baseline : Model.Careers;
+    const int pageSize = 12;
+    var pages = Math.Max(1, (careers.Count + pageSize - 1) / pageSize);
+    var current = Math.Clamp(ViewData["PageNumber"] is int number ? number : 1, 1, pages);
+    var offset = (current - 1) * pageSize;
+}
 <link rel="stylesheet" href="~/css/assessment.css" asp-append-version="true" />
 <section class="dashboard-wrap assessment">
     <h1>Career exploration</h1>
@@ -25,19 +34,59 @@
         <button class="btn btn-outline-primary">Retake all three sections</button>
     </form>
     <h2>Interest-only baseline · Careers to explore</h2>
-    <p>This baseline uses Career Interests alone. Final multi-factor recommendations are planned for Phase 2E.</p>
-    <p>SmartCareer ranks careers by how closely the pattern of your six interests resembles each occupation’s O*NET® 31.0 profile. These are exploratory suggestions, not official O*NET career returns or a judgment of readiness.</p>
-    <p>Open a career to see General Skills and Work Styles separately. They do not affect the ranking.</p>
+    <p>Fit describes how closely your six interests resemble each occupation’s O*NET® 31.0 profile. It does not measure suitability, readiness or likelihood of success.</p>
+    <p>General Skills and Work Styles appear separately in career details.</p>
     @if (Model.Message != null) { <p role="status">@Model.Message</p> }
-    <ol>
-        @foreach (var career in Model.Careers)
+    @if (Model.Baseline.Count > 0)
+    {
+        <p><strong>@Model.Careers.Count of @Model.Baseline.Count careers qualify</strong> for interest-based exploration.</p>
+        <p>SmartCareer provisionally uses the <a href="https://www.onetcenter.org/dl_files/IP_Career_Returns.pdf#page=9">O*NET Mini-IP Okay threshold</a> of 0.426. Its use with this catalogue and Malaysian university students needs further evaluation.</p>
+        @if (Model.Careers.Count == 0)
         {
+            <p role="status">No careers reached the interest threshold. You can explore the full baseline or browse Career Explorer.</p>
+        }
+        @if (baseline)
+        {
+            <h3>Full interest-only baseline</h3>
+            <a asp-action="Results" asp-route-id="@attempt.Id">Show qualifying careers only</a>
+        }
+        else
+        {
+            <a asp-action="Results" asp-route-id="@attempt.Id" asp-route-baseline="true">Explore the full interest-only baseline</a>
+        }
+    }
+    <ol start="@(offset + 1)">
+        @foreach (var career in careers.Skip(offset).Take(pageSize))
+        {
+            var label = career.Band switch
+            {
+                InterestBand.Best => "Best Fit",
+                InterestBand.Good => "Good Fit",
+                InterestBand.Okay => "Okay Fit",
+                _ => "Below Candidate Threshold"
+            };
             <li class="mb-3">
-                <a asp-action="Career" asp-route-id="@attempt.Id" asp-route-code="@career.Code"><strong>@career.Title</strong> · Career details</a>
+                <a asp-action="Career" asp-route-id="@attempt.Id" asp-route-code="@career.Code"
+                   asp-route-baseline="@baseline" asp-route-pageNumber="@current"><strong>@career.Title</strong> · Career details</a>
+                <span> · @label</span>
                 @if (career.Shared.Length > 0) { <p>Highest in both profiles · @string.Join(", ", career.Shared)</p> }
-                else { <p>The highest interest areas differ. This career appears in the shortlist based on the full six-area pattern.</p> }
+                else { <p>The highest interest areas differ. The ranking uses the full six-area pattern.</p> }
                 @foreach (var difference in career.Differences) { <p>@difference</p> }
             </li>
         }
     </ol>
+    @if (pages > 1)
+    {
+        <nav aria-label="Career results pages">
+            @if (current > 1)
+            {
+                <a asp-action="Results" asp-route-id="@attempt.Id" asp-route-baseline="@baseline" asp-route-pageNumber="@(current - 1)">Previous</a>
+            }
+            <span>Page @current of @pages</span>
+            @if (current < pages)
+            {
+                <a asp-action="Results" asp-route-id="@attempt.Id" asp-route-baseline="@baseline" asp-route-pageNumber="@(current + 1)">Next</a>
+            }
+        </nav>
+    }
 </section>

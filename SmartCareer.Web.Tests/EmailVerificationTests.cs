@@ -1,5 +1,6 @@
 using System.Text;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -133,7 +134,7 @@ public sealed class EmailVerificationTests
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddDataProtection();
+        services.AddDataProtection().UseEphemeralDataProtectionProvider();
         services.AddDbContext<ApplicationDbContext>(options =>
             options.UseInMemoryDatabase($"EmailVerification-{Guid.NewGuid()}", new InMemoryDatabaseRoot()));
         services.AddIdentityCore<ApplicationUser>(options =>

@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
@@ -216,7 +217,7 @@ public sealed class PasswordRecoveryTests
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddDataProtection();
+        services.AddDataProtection().UseEphemeralDataProtectionProvider();
         services.AddDbContext<ApplicationDbContext>(options =>
             options.UseInMemoryDatabase(
                 $"PasswordRecovery-{Guid.NewGuid()}",

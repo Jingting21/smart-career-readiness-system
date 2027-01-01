@@ -35,7 +35,8 @@ public sealed class InterestsController(AssessmentService assessments, IInterest
         }
         owner = user.Id;
         var completed = await next();
-        if (completed.Exception is InvalidDataException or DbUpdateException or System.Data.Common.DbException)
+        if (completed.Exception is InvalidDataException or DbUpdateException or System.Data.Common.DbException
+            or System.Text.Json.JsonException)
         {
             completed.ExceptionHandled = true;
             completed.Result = View("Unavailable");
@@ -66,20 +67,39 @@ public sealed class InterestsController(AssessmentService assessments, IInterest
     }
 
     [HttpGet]
-    public async Task<IActionResult> Results(Guid id, CancellationToken cancellationToken)
+    public async Task<IActionResult> Results(Guid id, CancellationToken cancellationToken, bool baseline = false, int pageNumber = 1)
     {
         var result = await results.ResultsAsync(owner, id, cancellationToken);
-        return result == null ? NotFound() : View(result);
+        if (result == null) return NotFound();
+        ViewData["Baseline"] = baseline;
+        ViewData["PageNumber"] = pageNumber;
+        return View(result);
     }
 
     [HttpGet]
-    public async Task<IActionResult> Career(Guid id, string code, CancellationToken cancellationToken)
+    public async Task<IActionResult> Recommendations(Guid id, CancellationToken cancellationToken, int pageNumber = 1)
     {
-        var result = await results.ResultsAsync(owner, id, cancellationToken);
-        if (result == null || !result.Careers.Any(c => c.Code == code)) return NotFound();
+        var result = await results.RecommendationsAsync(owner, id, cancellationToken);
+        if (result == null) return NotFound();
+        ViewData["PageNumber"] = pageNumber;
+        return View(result);
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Career(Guid id, string code, CancellationToken cancellationToken,
+        bool baseline = false, int pageNumber = 1, bool integrated = false)
+    {
+        var result = integrated
+            ? (await results.RecommendationsAsync(owner, id, cancellationToken))?.Interest
+            : await results.ResultsAsync(owner, id, cancellationToken);
+        if (integrated && baseline) return NotFound();
+        if (result == null || !(baseline ? result.Baseline : result.Careers).Any(c => c.Code == code)) return NotFound();
         var detail = await catalog.GetDetailsAsync(code, null, null, 1, cancellationToken);
         if (detail == null) return NotFound();
         ViewData["InterestAttempt"] = id;
+        ViewData["Integrated"] = integrated;
+        ViewData["Baseline"] = baseline;
+        ViewData["PageNumber"] = pageNumber;
         ViewData["Insights"] = await results.InsightsAsync(owner, code, cancellationToken, result.Page.Attempt.JourneyId);
         return View("~/Views/Careers/Details.cshtml", detail);
     }
